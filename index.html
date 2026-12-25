@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="ko" data-mode="pc">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+/* pick the screen mode before anything draws: a saved choice wins, otherwise touch phones and tablets get the mobile screen */
+(function(){var f=null;try{f=localStorage.getItem('subway-map-editor-mode')}catch(e){}
+var auto=false;try{auto=matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<900}catch(e){}
+var m=f==='pc'||f==='mobile'?f:(auto?'mobile':'pc');document.documentElement.dataset.mode=m;
+if(m==='mobile')document.querySelector('meta[name=viewport]').setAttribute('content','width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover');})();
+</script>
+<title>지하철 노선도 편집기 (PC·모바일 통합)</title>
+<meta name="claude:search" content="서울 지하철 노선도처럼 생긴 노선도를 직접 그리는 편집기입니다. 격자 위에 역을 찍고 끌어서 노선을 잇고, 환승역 표시·아이콘·역 이름 방향을 정한 뒤 PDF나 이미지로 내보냅니다. 흰 바탕에 굵은 노선 색과 검은 테두리 환승역을 쓰며, PC와 모바일 화면을 모두 지원합니다. 지하철 노선도 만들기, 철도 노선도 그리기 도구라고도 합니다.">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 실무용 편집 도구 — 서울 지하철 안내판처럼 차분하고 정확하게
+   IDEA: 역사 벽에 붙은 노선도 패널. 흰 바탕 위 굵은 노선 색, 흰 역 원, 검은 환승 고리
+   PICTURE: 화면 대부분을 차지하는 격자 캔버스 그 자체
+   COLOUR and TYPE: 흰 지도, 먹색 글자, 채색은 오직 노선 색. Noto Sans KR
+   LAYOUT: 위 도구 막대 / 왼쪽 노선 / 가운데 캔버스 / 오른쪽 속성 */
+:root{color-scheme:light dark;--bg:light-dark(#e9ecef,#0e1013);--panel:light-dark(#fff,#171a1f);--ink:light-dark(#15171a,#eceef1);--mute:light-dark(#69707a,#9aa2ad);--rule:light-dark(#e1e4e8,#2a2f37);--soft:light-dark(#f3f4f6,#21252c);--acc:#0052A4;--sel:#1e7cf2;--danger:light-dark(#c62828,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden;display:grid;grid-template:"top top top" auto "left main right" minmax(0,1fr)/232px minmax(0,1fr) 272px;height:100dvh}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--sel);outline-offset:2px}
+.top{grid-area:top;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:900;font-size:16px;letter-spacing:-.02em;margin-right:6px;white-space:nowrap}
+.grp{display:flex;gap:4px;align-items:center;background:var(--soft);border-radius:10px;padding:3px}
+.sp{flex:1}
+.btn,.tool{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;border:0;border-radius:8px;background:transparent;white-space:nowrap;font-weight:500}
+.btn:hover,.tool:hover{background:light-dark(#e4e7eb,#2c313a)}
+.tool.on{background:var(--acc);color:#fff}
+.tool kbd{font:500 11px/1 "Noto Sans KR",sans-serif;opacity:.6;border:1px solid currentColor;border-radius:4px;padding:2px 4px}
+.btn:disabled{opacity:.35;cursor:default;background:transparent}
+.btn svg,.tool svg{flex:none}
+details.menu{position:relative}
+details.menu summary{list-style:none}
+details.menu summary::-webkit-details-marker{display:none}
+.menu .pop{position:absolute;right:0;top:44px;z-index:20;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:6px;display:grid;min-width:190px;box-shadow:0 10px 30px rgb(0 0 0/.15)}
+.menu .pop button{justify-content:flex-start;white-space:normal;height:auto;min-height:44px;padding-block:6px;text-align:left;line-height:1.3}
+.menu .pop button>svg{align-self:center}
+aside{background:var(--panel);overflow:auto;padding:14px}
+.left{grid-area:left;border-right:1px solid var(--rule)}
+.right{grid-area:right;border-left:1px solid var(--rule)}
+h2{font-size:13px;font-weight:700;margin:0 0 10px;color:var(--mute)}
+.lab{font-size:12px;color:var(--mute);margin:14px 0 6px}
+label{display:grid;gap:4px;font-size:12px;color:var(--mute);margin-bottom:10px}
+input[type=text],input:not([type]),select{height:38px;border:1px solid var(--rule);border-radius:8px;padding:0 10px;background:var(--panel);font-size:15px;color:var(--ink)}
+input[type=color]{height:38px;width:100%;border:1px solid var(--rule);border-radius:8px;padding:3px;background:var(--panel)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:8px}
+.bdg{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--c);color:#fff;font:700 12px/1 "Noto Sans KR",sans-serif;white-space:nowrap;flex:none}
+.bdg.one{padding:0;width:24px}
+#lines{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:2px}
+.lrow{display:flex;align-items:center;gap:9px;width:100%;height:40px;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
+.lrow:hover{background:var(--soft)}
+.lrow.on{background:var(--soft);box-shadow:inset 3px 0 0 var(--c)}
+.lrow .ln{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.lrow .lc{font-size:12px;color:var(--mute)}
+.edit-card{border:1px solid var(--rule);border-radius:12px;padding:12px;margin-bottom:14px}
+.le-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-weight:700}
+.addrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.pbtn{height:38px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:0 12px;font-weight:500;white-space:nowrap}
+.pbtn:hover{background:var(--soft)}
+.pbtn.danger{color:var(--danger)}
+.pbtn.armed{background:var(--danger);color:#fff;border-color:transparent}
+.acts{display:grid;gap:6px;margin-top:16px}
+.mute{color:var(--mute);font-size:12px;margin:4px 0}
+.lpgrid{display:grid;grid-template-columns:repeat(3,40px);gap:4px}
+.lpgrid button{height:40px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);font-size:16px}
+.lpgrid button.on{background:var(--acc);color:#fff;border-color:transparent}
+.lpgrid .dotc{display:grid;place-items:center}.lpgrid .dotc i{width:12px;height:12px;border-radius:50%;border:3px solid var(--ink)}
+.routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.routes button{display:grid;justify-items:center;gap:2px;padding:7px 2px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);font-size:11px}
+.routes button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:var(--acc);font-weight:700}
+:root[data-theme=dark] .routes button.on{color:#6fb0ff}
+.routes svg{width:30px;height:20px}
+.lpick{display:flex;flex-wrap:wrap;gap:4px}
+.lpick button{border:2px solid transparent;border-radius:16px;background:none;padding:2px}
+.lpick button.on{border-color:var(--ink)}
+.bdgs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.help{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:13px}
+.help b{font-weight:700}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);margin:10px 0}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.stage{grid-area:main;position:relative;overflow:hidden;background:#fff}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block}
+#map.t-draw{cursor:crosshair}#map.t-select{cursor:default}#map.t-bend{cursor:default}#map.panning{cursor:grabbing!important}
+.hit{stroke:transparent;stroke-width:18;fill:none;pointer-events:stroke;stroke-linecap:round}
+#map.t-select .hit:hover,#map.t-bend .hit:hover{stroke:rgb(30 124 242/.18)}
+#map.t-bend .hit{cursor:grab}
+.sthit{fill:transparent;cursor:pointer}
+#map.t-draw .sthit:hover{fill:rgb(30 124 242/.14)}
+#map.t-select .sthit{cursor:move}
+.lbl{cursor:pointer}
+.glow{stroke:rgb(30 124 242/.28);fill:none;stroke-linecap:round;stroke-linejoin:round}
+.selring{fill:none;stroke:var(--sel);stroke-width:2;stroke-dasharray:4 3;pointer-events:none}
+.wp{fill:#fff;stroke:var(--sel);stroke-width:2;cursor:move}
+.wp:hover{fill:var(--sel)}
+.ctrl{fill:none;stroke:var(--sel);stroke-width:1;stroke-dasharray:3 3;opacity:.6;pointer-events:none}
+.preview{fill:none;opacity:.55;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.ghost{fill:#fff;stroke:#9aa1aa;stroke-width:2;stroke-dasharray:3 2;pointer-events:none}
+.guide{stroke:#E6186C;stroke-dasharray:5 4;pointer-events:none;opacity:.85}
+.hint{position:absolute;left:12px;top:12px;max-width:calc(100% - 24px);background:rgb(20 22 26/.86);color:#fff;font-size:12.5px;padding:7px 11px;border-radius:8px;pointer-events:none}
+.legend{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px 12px;max-width:calc(100% - 210px);background:rgb(255 255 255/.92);border:1px solid #e3e6ea;border-radius:10px;padding:8px 10px;color:#1a1a1a;font-size:12px;font-weight:500}
+.legend:empty{display:none}
+.legend span.it{display:inline-flex;align-items:center;gap:6px}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:2px;background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:3px;color:#1a1a1a}
+.zoom button{width:36px;height:36px;border:0;border-radius:7px;background:none;font-size:18px;color:#1a1a1a}
+.zoom button:hover{background:#eef0f2}
+.zoom #fit{width:auto;padding:0 10px;font-size:13px;font-weight:500}
+.zoom span{font-size:12px;min-width:42px;text-align:center}
+.name-ed{position:absolute;z-index:5;transform:translate(-50%,0);width:180px;height:38px;border:2px solid var(--sel);border-radius:8px;padding:0 10px;font:700 15px "Noto Sans KR",sans-serif;background:#fff;color:#111;box-shadow:0 6px 20px rgb(0 0 0/.18);text-align:center}
+.modal{position:fixed;inset:0;z-index:50;background:rgb(0 0 0/.4);display:grid;place-items:center;padding:16px}
+.modal[hidden]{display:none}
+.modal .box{background:var(--panel);border-radius:14px;padding:18px;width:min(560px,100%);max-height:90dvh;overflow:auto;display:grid;gap:12px}
+.modal h3{margin:0;font-size:16px}
+.modal textarea{width:100%;height:220px;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--rule);border-radius:8px;padding:8px;background:var(--soft);color:var(--ink)}
+.modal img{max-width:100%;border:1px solid var(--rule);border-radius:8px}
+.modal .acts{grid-auto-flow:column;justify-content:end;margin:0}
+.pop.bgpop{width:290px;padding:14px;gap:4px}
+.menu .pop{max-width:calc(100vw - 16px);max-height:calc(100dvh - 120px);overflow:auto}
+.bgpop .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.bgpop label{margin-bottom:6px}
+.pbtn.on{background:var(--acc);color:#fff;border-color:transparent}
+summary.btn.on{background:#E6186C;color:#fff}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.seg button{padding:8px 4px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);font-size:12px;line-height:1.3;overflow-wrap:anywhere}
+.loseg{grid-template-columns:repeat(4,minmax(0,1fr))}
+.seg button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:var(--acc);font-weight:700}
+:root[data-theme=dark] .seg button.on{color:#6fb0ff}
+.count{font-size:22px;font-weight:900;letter-spacing:-.02em;margin:0 0 2px}
+.marq{fill:rgb(30 124 242/.08);stroke:var(--sel);stroke-width:1;stroke-dasharray:4 3;pointer-events:none}
+.bgframe{fill:none;stroke:#E6186C;stroke-width:2;stroke-dasharray:8 5;pointer-events:none}
+#map.bgmove,#map.bgmove *{cursor:move!important}
+.hint.warn{background:#E6186C}
+#map.t-pan{cursor:grab}
+#map.t-sketch{cursor:crosshair}
+.sketchbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 24px);background:#15171a;color:#fff;border-radius:14px;padding:8px 8px 8px 14px;font-size:13px;box-shadow:0 8px 24px rgb(0 0 0/.2)}
+.sketchbar[hidden]{display:none}
+.sketchbar .sk-t{flex:1 1 180px;line-height:1.4}
+.sketchbar button{height:40px;padding:0 13px;border:0;border-radius:9px;background:rgb(255 255 255/.14);color:#fff;font-weight:700;white-space:nowrap}
+.sketchbar button.go{background:#00A84D}
+.sketchbar button.ai{background:#0052A4}
+.sketchbar button:disabled{opacity:.45}
+[data-mode=mobile] .sketchbar{bottom:calc(68px + env(safe-area-inset-bottom))}
+.rvlist{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:46vh;overflow:auto}
+[data-mode=mobile] .rvlist{max-height:none}
+.rvrow{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--rule);border-radius:10px;margin:0;color:var(--ink);font-size:13px;cursor:pointer}
+.rvrow input{grid-row:1/3;width:20px;height:20px;accent-color:var(--acc)}
+.rvrow .rv-k{font-size:11px;font-weight:700;color:var(--mute)}
+.rvrow .rv-n{display:flex;align-items:center;gap:4px;font-weight:700;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rvrow .rv-n .bdg{transform:scale(.85)}
+.rvrow .rv-d{grid-column:2/4;font-size:12px;color:var(--mute)}
+.rvrow .rv-d.warn{color:#c2410c}
+.rvrow:not(.on){opacity:.6}
+.rvrow.focus{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}
+.rv-before{stroke:#8a929c;stroke-dasharray:4 3;fill:none;pointer-events:none}
+.rv-arrow{stroke:#E6186C;pointer-events:none}
+.rv-off{fill:none;stroke:#f59e0b;stroke-dasharray:3 2;pointer-events:none}
+.rv-focus{fill:none;stroke:var(--sel);pointer-events:none;opacity:.7}
+.rec{display:grid;gap:10px}.rec .bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.rec .bar i{display:block;height:100%;width:35%;background:var(--acc);animation:recbar 1.3s ease-in-out infinite}
+@keyframes recbar{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+@media(prefers-reduced-motion:reduce){.rec .bar i{animation:none;width:100%}}
+#map.coarse .hit{stroke-width:30}
+.tool.tg.on{background:#E6186C;color:#fff}
+.selbar{position:absolute;right:12px;top:12px;z-index:4;display:flex;align-items:center;gap:4px;background:#15171a;color:#fff;border-radius:10px;padding:4px 4px 4px 12px;font-size:13px;white-space:nowrap}
+.selbar[hidden]{display:none}
+.selbar button{height:38px;min-width:38px;padding:0 12px;border:0;border-radius:7px;background:rgb(255 255 255/.14);color:#fff;font-weight:500}
+.selbar button.d{background:#E6186C}
+.has-sel .hint{max-width:calc(100% - 320px)}
+@media(max-width:700px){.has-sel .hint{display:none}}
+.grp[hidden]{display:none}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--soft);padding:3px;border-radius:10px;margin-bottom:12px}
+.tabs button{height:38px;border:0;border-radius:8px;background:none;font-weight:500;color:var(--mute)}
+.tabs button.on{background:var(--panel);color:var(--ink);font-weight:700;box-shadow:0 1px 3px rgb(0 0 0/.12)}
+.tabs b{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;margin-left:2px}
+.dotord{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.dotord li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 8px;border:1px solid var(--rule);border-radius:10px}
+.dotord .no{font-weight:900;width:14px;color:var(--mute)}
+.dotord .nm{flex:1;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dotord button{width:36px;height:36px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);font-size:12px}
+.dotord button:disabled{opacity:.3}
+.icgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.icgrid button{display:grid;justify-items:center;gap:4px;padding:12px 4px 9px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);font-size:12px}
+.icgrid button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);font-weight:700}
+.lpgrid button.auto{font-size:12px;font-weight:700}
+.chooser{position:absolute;z-index:45;display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:calc(100% - 24px);background:#fff;color:#1a1a1a;border:1px solid #dfe3e8;border-radius:28px;padding:6px 8px;box-shadow:0 8px 24px rgb(0 0 0/.16);font-size:12px}
+.chooser[hidden]{display:none}
+.dothit{fill:transparent;cursor:crosshair}
+#map:not(.t-draw) .dothit{pointer-events:none}
+.chooser button{width:40px;height:40px;padding:0;border-radius:50%;border:3px solid #fff;background:var(--c);box-shadow:0 0 0 1.5px #c9ced4}
+.chooser button.on{box-shadow:0 0 0 3px #1a1a1a}
+[data-mode=mobile] #props>h2:first-child{display:none}
+.hint{pointer-events:auto;cursor:pointer}
+.hint::after{content:"  ✕";opacity:.65}
+.hint[hidden]{display:none}
+.sheethead,.linechip,.mob-only{display:none}
+#backdrop{position:fixed;inset:0;z-index:39;background:rgb(0 0 0/.2)}
+#backdrop[hidden]{display:none}
+[data-mode=mobile] body{grid-template:"top" auto "main" minmax(0,1fr)/minmax(0,1fr);height:100dvh;min-height:0;overflow:hidden}
+[data-mode=mobile] .top{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+[data-mode=mobile] aside{position:fixed;left:0;right:0;bottom:0;max-height:76dvh;overflow:auto;z-index:40;border:0;border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgb(0 0 0/.2);padding:0 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}
+[data-mode=mobile] aside.open{transform:none;visibility:visible;transition:transform .22s ease}
+[data-mode=mobile] .sheethead{display:flex;position:sticky;top:0;z-index:2;background:var(--panel);align-items:center;justify-content:space-between;padding:14px 0 10px;margin-bottom:8px;border-bottom:1px solid var(--rule)}
+[data-mode=mobile] .sheethead b{font-size:17px}
+[data-mode=mobile] .sheethead .pbtn{background:var(--acc);color:#fff;border-color:transparent;min-width:64px}
+[data-mode=mobile] .legend{display:none}
+[data-mode=mobile] .mob-only{display:inline-flex}
+[data-mode=mobile] .linechip{display:inline-flex;position:absolute;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:calc(100% - 250px);align-items:center;gap:8px;height:46px;padding:0 14px 0 9px;border:1px solid #e3e6ea;border-radius:23px;background:#fff;color:#1a1a1a;font-weight:700;box-shadow:0 4px 14px rgb(0 0 0/.12)}
+[data-mode=mobile] .linechip .ln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-mode=mobile] .zoom{bottom:calc(12px + env(safe-area-inset-bottom))}
+[data-mode=mobile] .zoom #fit{display:none}
+[data-mode=mobile] .zoom{flex-direction:column-reverse;top:50%;bottom:auto;right:10px;transform:translateY(-50%);gap:0}
+[data-mode=mobile] .zoom button{width:44px;height:44px}
+[data-mode=mobile] .zoom span{min-width:0;font-size:11px;padding:2px 0}
+[data-mode=mobile] input,[data-mode=mobile] select{font-size:16px}
+@media(prefers-reduced-motion:reduce){[data-mode=mobile] aside,[data-mode=mobile] aside.open{transition:none}}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#15171a;color:#fff;padding:9px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:.2s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:900px){
+ body{grid-template:"top" auto "main" minmax(0,62dvh) "left" auto "right" auto/minmax(0,1fr);overflow:auto;height:auto;min-height:100dvh}
+ .left,.right{border:0;border-top:1px solid var(--rule);overflow:visible}
+ .tool kbd,.hide-sm{display:none}
+ .legend{max-width:calc(100% - 24px);bottom:62px}
+}
+@media(max-width:560px){.tool span,.btn .lbl-t{display:none}.tool,.btn{padding:0 10px}.brand b{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 20 H11 L19 6 H24" stroke="#00A84D" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 8 H9 L17 20 H24" stroke="#0052A4" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="14" r="4.2" fill="#fff" stroke="#333" stroke-width="2.2"/></svg>
+    <b>노선도 편집기</b>
+  </div>
+  <div class="grp" role="group" aria-label="도구">
+    <button class="tool" data-tool="select" title="선택·이동 (V)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2l9 5-4 1.2L6.5 13z" fill="currentColor"/></svg><span>선택</span><kbd>V</kbd></button>
+    <button class="tool" data-tool="draw" title="역 추가·연결 (D)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 13h5l7-9" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="13" r="2.3" fill="#fff" stroke="currentColor" stroke-width="1.6"/></svg><span>그리기</span><kbd>D</kbd></button>
+    <button class="tool" data-tool="bend" title="선을 임의로 끌어 휘기 (B)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 13C4 3 12 13 14 3" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg><span>자유 변형</span><kbd>B</kbd></button>
+    <button class="tool" data-tool="pan" title="화면 이동 (H)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5.5 8V3.5a1 1 0 012 0V7m0-4.5a1 1 0 012 0V7m0-3a1 1 0 012 0v4.5m0-2a1 1 0 012 0V10c0 2.5-2 4.5-4.5 4.5h-1C6 14.5 5 13.5 4 12L2.6 9.6a1 1 0 011.7-1L5.5 10" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>손</span><kbd>H</kbd></button>
+    <button class="tool" data-tool="sketch" title="손으로 노선 그리기 (P)"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 13c2-1 2.5-4 4.5-4S8 12 10 11s2-6 4-7" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/><circle cx="2.5" cy="13" r="1.4" fill="currentColor"/></svg><span>손그림</span><kbd>P</kbd></button>
+  </div>
+  <div class="grp"><button class="tool" id="fixBtn" title="구불구불한 선과 비뚤어진 역을 자동으로 곧게 펴기 (A) · 역을 골라 두면 고른 역만 보정합니다"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 13.5l8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10.5 5.5l2-2" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M12 9.5v3M10.5 11h3M5 2v2.6M3.7 3.3h2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>자동 보정</span></button><button class="tool tg" id="snapBtn" title="격자에 붙이기 켜기/끄기 (G) · 끄면 역을 자유롭게 놓습니다" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2v6a4 4 0 008 0V2" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M2.6 2h3M10.4 2h3" stroke="currentColor" stroke-width="2.4"/></svg><span>격자 맞춤</span></button></div>
+  <div class="grp" id="addSelWrap" hidden>
+    <button class="tool tg" id="addSel" title="켜면 탭·클릭할 때마다 선택에 더해집니다 (Shift와 같음)" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-dasharray="2 1.5"/><path d="M12 8v6M9 11h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>추가 선택</span></button>
+  </div>
+  <div class="grp">
+    <button class="btn" id="undo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 3L2 6l3 3M2.5 6H10a4 4 0 010 8H6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="btn" id="redo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M11 3l3 3-3 3M13.5 6H6a4 4 0 000 8h4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+  <div class="sp"></div>
+  <div class="grp">
+    <details class="menu" id="impMenu">
+      <summary class="btn" title="불러오기"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 11V2M4.5 5.5L8 2l3.5 3.5M2 11v3h12v-3" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl-t">불러오기</span></summary>
+      <div class="pop">
+        <button class="btn" data-imp="photo"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M3 12l3.5-4 2.5 2.5 1.5-1.5L13 12" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg><span>사진으로 노선 인식<small style="display:block;font-size:11px;opacity:.7;font-weight:400">사진보관함·카메라에서 고르기</small></span></button>
+        <button class="btn" data-imp="json"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>노선도 파일 (JSON)</button>
+      </div>
+    </details>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <details class="menu" id="bgMenu">
+      <summary class="btn" id="bgBtn" title="배경 이미지"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M3 12l3.5-4 2.5 2.5 1.5-1.5L13 12" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><circle cx="10.5" cy="6" r="1.2" fill="currentColor"/></svg><span class="lbl-t">배경</span></summary>
+      <div class="pop bgpop" id="bgPop"></div>
+    </details>
+    <details class="menu" id="expMenu">
+      <summary class="btn"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v9M4.5 7.5L8 11l3.5-3.5M2 11v3h12v-3" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl-t">내보내기</span></summary>
+      <div class="pop">
+        <button class="btn" data-exp="pdf">PDF 고화질 (글자 선택 가능)</button>
+        <button class="btn" data-exp="png">PNG 이미지 (고해상도)</button>
+        <button class="btn" data-exp="jpg">JPG 이미지</button>
+        <button class="btn" data-exp="svg">SVG 벡터</button>
+        <button class="btn" data-exp="json">JSON (다시 불러오기용)</button>
+      </div>
+    </details>
+    <button class="btn" id="modeBtn" title="PC 화면과 모바일 화면 바꾸기"></button>
+    <button class="btn mob-only" id="settingsBtn" title="노선도 설정"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 4h7M12 4h2M2 8h2M7 8h7M2 12h9M14 12h0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10.5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5.5" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12.5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="lbl-t">설정</span></button>
+    <button class="btn" id="newMap" title="빈 노선도 또는 기본 노선도로 시작"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="lbl-t">새로 만들기</span></button>
+  </div>
+</header>
+
+<aside class="left" id="left"><div class="sheethead"><b>노선 고르기</b><button class="pbtn sh-done">완료</button></div>
+  <div id="lineEdit"></div>
+  <h2>노선 목록 <span class="hide-sm" style="font-weight:400">· 숫자키로 전환</span></h2>
+  <ul id="lines"></ul>
+  <div class="addrow"><select id="preset" aria-label="추가할 노선"></select><button class="pbtn" id="addLine">추가</button></div>
+</aside>
+
+<main class="stage" id="stage">
+  <svg id="map" class="t-draw" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <pattern id="gMinor" width="40" height="40" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="1.4" fill="#cfd4da"/><circle cx="40" cy="0" r="1.4" fill="#cfd4da"/><circle cx="0" cy="40" r="1.4" fill="#cfd4da"/><circle cx="40" cy="40" r="1.4" fill="#cfd4da"/></pattern>
+      <path id="measure" d="M0 0"/><g id="icondefs"></g>
+      <pattern id="gMajor" width="200" height="200" patternUnits="userSpaceOnUse"><path d="M0 0H200M0 0V200" stroke="#eef0f3" stroke-width="1.2"/></pattern>
+    </defs>
+    <image id="bgImg" preserveAspectRatio="none" style="display:none"/>
+    <g id="grid"><rect id="gridMajor" fill="url(#gMajor)"/><rect id="gridMinor" fill="url(#gMinor)"/></g>
+    <g id="content" font-family="Noto Sans KR, Apple SD Gothic Neo, Malgun Gothic, sans-serif">
+      <g id="glow"></g><g id="edges"></g><g id="arrows"></g><g id="hits"></g><g id="stations"></g><g id="labels"></g>
+    </g>
+    <g id="sketchLayer"></g>
+    <g id="overlay"></g>
+  </svg>
+  <div class="hint" id="hint"></div>
+  <div class="selbar" id="selbar" hidden></div>
+  <div class="sketchbar" id="sketchbar" hidden></div>
+  <div class="sketchbar" id="reviewbar" hidden></div>
+  <input type="file" id="photoFile" accept="image/*" hidden>
+  <div class="chooser" id="chooser" hidden></div>
+  <button class="linechip" id="lineChip" aria-label="그리는 노선 바꾸기"></button>
+  <div class="legend" id="legend"></div>
+  <div class="zoom"><button id="zOut" aria-label="축소">−</button><span id="zLbl">100%</span><button id="zIn" aria-label="확대">+</button><button id="fit">화면 맞춤</button></div>
+  <input id="nameEd" class="name-ed" hidden placeholder="역 이름" aria-label="역 이름">
+</main>
+
+<aside class="right" id="right"><div class="sheethead"><b id="propsTitle">설정</b><button class="pbtn sh-done">완료</button></div><div id="props"></div></aside>
+<div id="backdrop" hidden></div>
+
+<div class="modal" id="modal" hidden><div class="box" id="modalBox"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const G=40, KEY='subway-map-editor-v1', BGKEY='subway-map-editor-v1-bg';
+const FONT='Noto Sans KR, Apple SD Gothic Neo, Malgun Gothic, sans-serif';
+const PRESETS=[['1호선','1','#0052A4'],['2호선','2','#00A84D'],['3호선','3','#EF7C1C'],['4호선','4','#00A5DE'],['5호선','5','#996CAC'],['6호선','6','#CD7C2F'],['7호선','7','#747F00'],['8호선','8','#E6186C'],['9호선','9','#BDB092'],['신분당선','신분당','#D4003B'],['수인분당선','수인분당','#FABE00'],['경의중앙선','경의중앙','#77C4A3'],['공항철도','공항','#0090D2'],['경춘선','경춘','#0C8E72'],['서해선','서해','#81A914'],['GTX-A','GTX-A','#9A6292'],['우이신설선','우이신설','#B7C452'],['신림선','신림','#6789CA'],['김포골드라인','김포','#A17800'],['인천 1호선','인천1','#7CA8D5'],['인천 2호선','인천2','#ED8B00'],['의정부경전철','의정부','#FDA600'],['에버라인','에버라인','#509F22']];
+const ROUTES=[
+ {k:'oct1',label:'꺾기 A',icon:'<svg viewBox="0 0 30 20"><path d="M3 16H15L26 5" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'},
+ {k:'oct2',label:'꺾기 B',icon:'<svg viewBox="0 0 30 20"><path d="M3 16L14 5H26" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'},
+ {k:'straight',label:'직선',icon:'<svg viewBox="0 0 30 20"><path d="M3 16L26 5" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/></svg>'},
+ {k:'ortho1',label:'직각 A',icon:'<svg viewBox="0 0 30 20"><path d="M3 16H26V4" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'},
+ {k:'ortho2',label:'직각 B',icon:'<svg viewBox="0 0 30 20"><path d="M3 16V4H26" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'},
+ {k:'arc',label:'원호',icon:'<svg viewBox="0 0 30 20"><path d="M3 17A14 14 0 0 1 27 17" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/></svg>'},
+ {k:'free',label:'자유',icon:'<svg viewBox="0 0 30 20"><path d="M3 16C9 -2 19 22 26 4" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round"/></svg>'}];
+const DIRS={N:[0,-1],NE:[1,-1],E:[1,0],SE:[1,1],S:[0,1],SW:[-1,1],W:[-1,0],NW:[-1,-1]};
+const ARROW={NW:'↖',N:'↑',NE:'↗',W:'←',E:'→',SW:'↙',S:'↓',SE:'↘'};
+const HINTS={
+ select:'역 끌기 = 옮기기 · 선 끌어 역에 놓기 = 그 역 경유 · 이름 끌기 = 이름 위치 · 빈 곳 끌기 = 범위 선택 · Delete = 삭제',
+ draw:'빈 칸 클릭 = 역 추가 · 역에서 끌기 = 그 역의 노선을 이어 그림 · 선 위 클릭 = 중간역 · 더블클릭 = 이름',
+ bend:'선을 잡고 끌면 자유롭게 휩니다 · 점 더블클릭 = 점 삭제 · Shift = 격자에 붙이기',
+ pan:'끌어서 화면 이동 · 휠 = 위아래 · Shift+휠·가로 휠 = 좌우 · Ctrl+휠 = 확대·축소',
+ sketch:'손으로 노선을 그리세요 · 역은 점을 찍거나 작은 동그라미로 · 다 그리면 아래 ‘지도로 만들기’',
+ bg:'배경 옮기기 중 · 끌어서 배경 위치를 맞추세요 · 끝나면 Esc 또는 배경 메뉴에서 끄기'};
+
+const HINTS_T={
+ select:'역 끌기 = 옮기기 · 선 끌어 역에 놓기 = 그 역 경유 · 빈 곳 끌기 = 범위 선택 · 두 손가락 = 확대·이동',
+ draw:'칸 탭 = 역 추가 · 역에서 끌기 = 그 역의 노선을 이어 그림 · 선 위 탭 = 중간역 · 두 손가락 = 확대·이동',
+ bend:'선을 끌어 휘기 · 점을 두 번 탭 = 삭제 · 두 손가락 = 확대·이동',
+ pan:'끌어서 화면 이동 · 두 손가락으로 확대·축소',
+ sketch:'손가락으로 노선을 그리세요 · 역은 점을 콕 찍어 표시 · 두 손가락 = 확대·이동'};
+const $=s=>document.querySelector(s);
+let MOBILE=document.documentElement.dataset.mode==='mobile';
+const svg=$('#map'), ov=$('#overlay'), stage=$('#stage'), nameEd=$('#nameEd'), measure=$('#measure'), bgImg=$('#bgImg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const fmt=q=>q[0].toFixed(1)+' '+q[1].toFixed(1);
+const okColor=c=>/^#[0-9a-f]{6}$/i.test(c)?c:'#888888';
+const fin=v=>Number.isFinite(+v);
+
+let S, view={x:0,y:0,k:1}, tool='draw', activeLine=null;
+let SS=new Set(), SE=new Set();
+let undo=[], redo=[], drag=null, hover=null, spaceDown=false, editing=null, preInput=null, RAD={}, downloads=null;
+let BGSRC=null, bgMove=false, bgHref='';
+let REVIEW=null; // open auto-fix review (before/after with per-item choice)
+let COARSE=MOBILE||matchMedia('(pointer: coarse)').matches, addMode=false, hintClosed=false, sheetNew=false, newQueue=[], newIdx=0, newTotal=0, sheetOpenedAt=0, touchCount=0;
+
+/* ---------- state ---------- */
+function defCfg(){return {width:7,radius:0.9,route:'oct1',grid:true,snap:false}}
+const DEFAULT_MAP={"app":"subway-map-editor","version":2,"lines":[{"id":"L1","name":"1호선","short":"1","color":"#0052A4"},{"id":"L2","name":"2호선","short":"2","color":"#00A84D"},{"id":"L3","name":"3호선","short":"3","color":"#EF7C1C"},{"id":"L4","name":"4호선","short":"4","color":"#00A5DE"},{"id":"L5","name":"5호선","short":"5","color":"#996CAC"},{"id":"L6","name":"6호선","short":"6","color":"#CD7C2F"},{"id":"L7","name":"7호선","short":"7","color":"#747F00"},{"id":"L8","name":"8호선","short":"8","color":"#E6186C"},{"id":"L9","name":"9호선","short":"9","color":"#BDB092"},{"id":"L10","name":"경전철","short":"LRT","color":"#D4003B"},{"id":"L11","name":"수인분당선","short":"수인분당","color":"#FABE00"},{"id":"L12","name":"경의중앙선","short":"경의중앙","color":"#77C4A3"},{"id":"L13","name":"공항철도","short":"공항","color":"#0090D2"}],"stations":[{"id":"0elzhv7","name":"공단역","en":"","x":38.594,"y":6.83,"lp":"NE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"jugg71h","name":"중앙역","en":"","x":41.51,"y":7.399,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2"],"icons":["train"]},{"id":"97kziv8","name":"신도시역","en":"","x":42.902,"y":8.319,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"y1suyj2","name":"우메지마역","en":"","x":42.93,"y":3.839,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"vv0vqc4","name":"동부해안역","en":"","x":45.623,"y":5.598,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2","L1"],"icons":["train"]},{"id":"uhjssys","name":"남부해협역","en":"","x":44.392,"y":10.927,"lp":"NW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train","ship"]},{"id":"k9oigvy","name":"신우메지마역","en":"","x":43.986,"y":4.974,"lp":"SW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"6g27unm","name":"남천역","en":"","x":43.986,"y":7.977,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"z1x3rv1","name":"북천역","en":"","x":43.986,"y":6.664,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"famxeiv","name":"공항역","en":"","x":40.186,"y":10.834,"lp":"E","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["air","train"]}],"edges":[{"id":"9l27awt","a":"0elzhv7","b":"y1suyj2","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"pb6vk2h","a":"y1suyj2","b":"vv0vqc4","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"9ec8a97","a":"vv0vqc4","b":"uhjssys","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"sfks158","a":"uhjssys","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"vlz3tz4","a":"0elzhv7","b":"jugg71h","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"bgh71mk","a":"jugg71h","b":"97kziv8","line":"L2","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"c07klo2","a":"97kziv8","b":"vv0vqc4","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"as0k3mp","a":"k9oigvy","b":"6g27unm","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"mulze6w","a":"vv0vqc4","b":"jugg71h","line":"L3","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"56ughh8","a":"0elzhv7","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651]},{"id":"vm7wlzo","a":"jugg71h","b":"famxeiv","line":"L3","route":"ortho1","wp":[],"dir":0,"arc":null}],"cfg":{"width":7,"radius":0.9,"route":"oct1","grid":true,"snap":false},"bg":null};
+function sample(){return normalize(JSON.parse(JSON.stringify(DEFAULT_MAP)))}
+function normalize(o){
+  if(!o||!Array.isArray(o.lines)||!Array.isArray(o.stations)||!Array.isArray(o.edges)) throw new Error('형식이 맞지 않습니다');
+  const lines=o.lines.map(l=>({id:String(l.id),name:String(l.name??''),short:String(l.short??'').slice(0,8),color:okColor(String(l.color))}));
+  const stations=o.stations.filter(s=>fin(s.x)&&fin(s.y)).map(s=>({id:String(s.id),name:String(s.name??''),en:String(s.en??''),x:Math.round(+s.x*1000)/1000,y:Math.round(+s.y*1000)/1000,lp:DIRS[s.lp]?s.lp:'auto',kind:s.kind==='via'?'via':'stop',viaHide:!!s.viaHide,xo:['h','v'].includes(s.xo)?s.xo:'auto',dots:Array.isArray(s.dots)?s.dots.map(String).slice(0,12):null,lo:['v','ne','se'].includes(s.lo)?s.lo:'h',icons:Array.isArray(s.icons)?[...new Set(s.icons.map(String).map(k=>k==='srt'?'lrt':k))].filter(k=>ICONS.some(i=>i.k===k)):[]}));
+  const sid=new Set(stations.map(s=>s.id)), lid=new Set(lines.map(l=>l.id));
+  const edges=o.edges.filter(e=>sid.has(String(e.a))&&sid.has(String(e.b))&&lid.has(String(e.line))&&e.a!==e.b).map(e=>({id:String(e.id||uid()),a:String(e.a),b:String(e.b),line:String(e.line),route:ROUTES.some(r=>r.k===e.route)?e.route:'oct1',wp:Array.isArray(e.wp)?e.wp.filter(p=>Array.isArray(p)&&fin(p[0])&&fin(p[1])).map(p=>[+p[0],+p[1]]):[],dir:[1,-1].includes(+e.dir)?+e.dir:0,arc:Array.isArray(e.arc)&&fin(e.arc[0])&&fin(e.arc[1])?[+e.arc[0],+e.arc[1]]:null,arcFlip:!!e.arcFlip}));
+  const cfg=Object.assign(defCfg(),o.cfg||{});
+  cfg.width=Math.min(14,Math.max(3,+cfg.width||7));cfg.radius=Math.min(3,Math.max(0,+cfg.radius||0));cfg.grid=cfg.grid!==false;cfg.snap=cfg.snap===true;
+  if(!ROUTES.some(r=>r.k===cfg.route)||cfg.route==='free')cfg.route='oct1';
+  let bg=null;const b=o.bg;
+  if(b&&['x','y','w0','h0','scale','opacity'].every(k=>fin(b[k])))bg={x:+b.x,y:+b.y,w0:Math.max(1,+b.w0),h0:Math.max(1,+b.h0),scale:Math.min(8,Math.max(.05,+b.scale)),opacity:Math.min(1,Math.max(0,+b.opacity)),show:b.show!==false,exp:!!b.exp};
+  return {lines,stations,edges,cfg,bg};
+}
+const stById=id=>S.stations.find(s=>s.id===id);
+const lineById=id=>S.lines.find(l=>l.id===id);
+const edgeById=id=>S.edges.find(e=>e.id===id);
+const stAt=(x,y)=>S.stations.find(s=>s.x===x&&s.y===y);
+const W=s=>[s.x*G,s.y*G];
+const snapG=p=>[Math.round(p[0]/G),Math.round(p[1]/G)];
+const r3=v=>Math.round(v*1000)/1000;
+// Korean particle that fits the last syllable (받침 있으면 a, 없으면 b)
+const josa=(w,a,b)=>{const c=String(w).trim().slice(-1).charCodeAt(0);if(c>=0xAC00&&c<=0xD7A3)return (c-0xAC00)%28?a:b;return /[0-9]$/.test(w)?('013678'.includes(String(w).slice(-1))?a:b):a};
+// nearest station within tol grid units of (gx,gy)
+function stAtG(gx,gy,tol=.3){let best=null,bd=tol;for(const s of S.stations){const d=Math.hypot(s.x-gx,s.y-gy);if(d<=bd){bd=d;best=s;}}return best}
+let GUIDES=[];
+const snapOn=e=>!!S.cfg.snap!==!!(e&&e.shiftKey); // Shift flips grid snapping for one move
+function placePt(p,e,o={}){
+  // Free placement with smart guides: line up with other stations (same x, same y)
+  // or a clean 45 degree diagonal from a reference station, so lines stay straight without a grid.
+  GUIDES=[];
+  if(snapOn(e))return snapG(p);
+  const tol=(COARSE?12:8)/view.k,ex=o.exclude||new Set();let x=p[0],y=p[1],ax=null,ay=null,bdx=tol,bdy=tol;
+  for(const s of S.stations){if(ex.has(s.id))continue;const sx=s.x*G,sy=s.y*G;
+    const ddx=Math.abs(sx-p[0]),ddy=Math.abs(sy-p[1]);
+    if(ddx<bdx){bdx=ddx;ax=s;}if(ddy<bdy){bdy=ddy;ay=s;}}
+  if(ax)x=ax.x*G;if(ay)y=ay.y*G;
+  if(!(ax&&ay)){let bd=tol*1.3,hit=null;
+    for(const r of o.diag||[]){const ox=r[0]*G,oy=r[1]*G,dx=x-ox,dy=y-oy;if(Math.hypot(dx,dy)<tol*2)continue;
+      let nx,ny;if(ax){nx=x;ny=oy+Math.sign(dy||1)*Math.abs(dx);}else if(ay){ny=y;nx=ox+Math.sign(dx||1)*Math.abs(dy);}else{const m=(Math.abs(dx)+Math.abs(dy))/2;nx=ox+Math.sign(dx||1)*m;ny=oy+Math.sign(dy||1)*m;}
+      const d=Math.hypot(nx-x,ny-y);if(d<bd){bd=d;hit=[nx,ny,ox,oy];}}
+    if(hit){x=hit[0];y=hit[1];GUIDES.push([hit[2],hit[3],x,y]);}}
+  if(ax)GUIDES.push([ax.x*G,ax.y*G,x,y]);if(ay)GUIDES.push([ay.x*G,ay.y*G,x,y]);
+  return [r3(x/G),r3(y/G)];
+}
+function projectOnEdge(e,p){let best=null,bd=Infinity;const P=edgeSamples(e);P.push(W(stById(e.b)));
+  for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let t=l?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));const q=[a[0]+t*dx,a[1]+t*dy],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=q;}}
+  return best?[r3(best[0]/G),r3(best[1]/G)]:[r3(p[0]/G),r3(p[1]/G)];}
+const neighbours=id=>S.edges.filter(e=>e.a===id||e.b===id).map(e=>stById(e.a===id?e.b:e.a)).filter(Boolean).map(s=>[s.x,s.y]);
+
+let bgWarned=false;
+function save(){try{localStorage.setItem(KEY,JSON.stringify({S,activeLine}))}catch(e){}}
+function saveBg(){try{BGSRC?localStorage.setItem(BGKEY,BGSRC):localStorage.removeItem(BGKEY)}catch(e){if(!bgWarned){bgWarned=true;toast('배경 이미지가 커서 자동 저장되지 않습니다. JSON으로 내보내 보관하세요');}}}
+function pushUndo(pre){undo.push(pre);if(undo.length>200)undo.shift();redo=[];}
+function act(fn){if(REVIEW)finishReview(false);const pre=JSON.stringify(S);fn();if(JSON.stringify(S)!==pre){pushUndo(pre);save();}renderAll();}
+function clearSel(){SS=new Set();SE=new Set();}
+function selectOnly(t,id){clearSel();(t==='st'?SS:SE).add(id);}
+function single(){
+  if(SS.size===1&&!SE.size)return {t:'st',id:[...SS][0]};
+  if(SE.size===1&&!SS.size)return {t:'edge',id:[...SE][0]};
+  return null;
+}
+function fixRefs(){
+  SS=new Set([...SS].filter(stById));SE=new Set([...SE].filter(edgeById));
+  if(!lineById(activeLine))activeLine=S.lines[0]?.id||null;
+}
+function doUndo(){if(REVIEW){finishReview(false);return}if(!undo.length)return;redo.push(JSON.stringify(S));S=JSON.parse(undo.pop());fixRefs();renderAll();save();}
+function doRedo(){if(REVIEW)return;if(!redo.length)return;undo.push(JSON.stringify(S));S=JSON.parse(redo.pop());fixRefs();renderAll();save();}
+
+/* ---------- geometry ---------- */
+function dedupe(p){const o=[p[0]];for(let i=1;i<p.length;i++){const l=o[o.length-1];if(Math.hypot(p[i][0]-l[0],p[i][1]-l[1])>0.01)o.push(p[i]);}return o}
+function octPts(a,b,m){
+  const dx=b[0]-a[0],dy=b[1]-a[1],ax=Math.abs(dx),ay=Math.abs(dy),sx=Math.sign(dx),sy=Math.sign(dy);
+  if(m==='straight'||m==='free'||!dx||!dy)return [a,b];
+  if(m==='ortho1')return [a,[b[0],a[1]],b];
+  if(m==='ortho2')return [a,[a[0],b[1]],b];
+  if(Math.abs(ax-ay)<0.01)return [a,b];
+  const d=Math.min(ax,ay);
+  if(m==='oct2')return [a,[a[0]+sx*d,a[1]+sy*d],b];
+  return [a,ax>ay?[b[0]-sx*d,a[1]]:[a[0],b[1]-sy*d],b];
+}
+function roundPath(p,r){
+  if(p.length<3||r<=0)return 'M'+p.map(fmt).join('L');
+  let d='M'+fmt(p[0]);
+  for(let i=1;i<p.length-1;i++){
+    const A=p[i-1],B=p[i],C=p[i+1],l1=Math.hypot(B[0]-A[0],B[1]-A[1]),l2=Math.hypot(C[0]-B[0],C[1]-B[1]);
+    const rr=Math.min(r,i===1?l1*.9:l1/2,i===p.length-2?l2*.9:l2/2);
+    d+='L'+fmt([B[0]+(A[0]-B[0])/l1*rr,B[1]+(A[1]-B[1])/l1*rr])+'Q'+fmt(B)+' '+fmt([B[0]+(C[0]-B[0])/l2*rr,B[1]+(C[1]-B[1])/l2*rr]);
+  }
+  return d+'L'+fmt(p[p.length-1]);
+}
+function offsetPoly(p,d){
+  if(!d||p.length<2)return p;
+  const n=p.length,N=[];
+  for(let i=0;i<n-1;i++){const dx=p[i+1][0]-p[i][0],dy=p[i+1][1]-p[i][1],l=Math.hypot(dx,dy)||1;N.push([-dy/l,dx/l]);}
+  return p.map((q,i)=>{
+    if(i===0)return [q[0]+N[0][0]*d,q[1]+N[0][1]*d];
+    if(i===n-1)return [q[0]+N[n-2][0]*d,q[1]+N[n-2][1]*d];
+    const a=N[i-1],b=N[i];let mx=a[0]+b[0],my=a[1]+b[1];const ml=Math.hypot(mx,my);
+    if(ml<1e-6)return [q[0]+a[0]*d,q[1]+a[1]*d];
+    mx/=ml;my/=ml;const k=d/Math.max(mx*a[0]+my*a[1],.35);return [q[0]+mx*k,q[1]+my*k];
+  });
+}
+function catmull(P,seg=16){
+  const out=[P[0]];
+  for(let i=0;i<P.length-1;i++){
+    const p0=P[i-1]||P[i],p1=P[i],p2=P[i+1],p3=P[i+2]||P[i+1];
+    for(let t=1;t<=seg;t++){const u=t/seg,u2=u*u,u3=u2*u;
+      out.push([0,1].map(j=>.5*(2*p1[j]+(-p0[j]+p2[j])*u+(2*p0[j]-5*p1[j]+4*p2[j]-p3[j])*u2+(-p0[j]+3*p1[j]-3*p2[j]+p3[j])*u3)));}
+  }
+  return out;
+}
+function ctrlPts(e){return [W(stById(e.a)),...e.wp.map(q=>[q[0]*G,q[1]*G]),W(stById(e.b))]}
+let SHIFT={},ESH={};
+const addv=(p,v)=>[p[0]+v[0],p[1]+v[1]];
+function attachEnd(P,sh){
+  // move the start of polyline P onto its colour dot: slide along the first segment, and step sideways with a short jog
+  if(!sh||(!sh[0]&&!sh[1])||P.length<2)return P;
+  const p0=P[0],p1=P[1],L=Math.hypot(p1[0]-p0[0],p1[1]-p0[1])||1,d=[(p1[0]-p0[0])/L,(p1[1]-p0[1])/L];
+  const par=sh[0]*d[0]+sh[1]*d[1],pv=[sh[0]-d[0]*par,sh[1]-d[1]*par];
+  if(Math.hypot(pv[0],pv[1])<1.5)return [addv(p0,sh),...P.slice(1)];
+  const J=Math.min(Math.max(par,0)+14,L/3);
+  return [addv(p0,sh),addv(addv(p0,pv),[d[0]*J,d[1]*J]),addv(p0,[d[0]*Math.min(J+16,L*.66),d[1]*Math.min(J+16,L*.66)]),...P.slice(1)];
+}
+function edgePath(e,off){
+  const rev=e.a>e.b,shA=ESH[e.id+'|'+e.a],shB=ESH[e.id+'|'+e.b];let p;
+  if(CURV[e.id]){let q=CURV[e.id].map(v=>[...v]);q=fadeEnd(q,shA);q=fadeEnd(q.reverse(),shB).reverse();if(rev)q.reverse();q=offsetPoly(dedupe(q),off);return 'M'+q.map(fmt).join('L');}
+  if(e.route==='free'&&e.wp.length){const C=ctrlPts(e);if(shA)C[0]=addv(C[0],shA);if(shB)C[C.length-1]=addv(C[C.length-1],shB);p=catmull(C);if(rev)p.reverse();p=offsetPoly(dedupe(p),off);return 'M'+p.map(fmt).join('L');}
+  if(e.route==='arc'){p=arcPts(e);if(shA)p[0]=addv(p[0],shA);if(shB)p[p.length-1]=addv(p[p.length-1],shB);if(rev)p.reverse();p=offsetPoly(dedupe(p),off);return 'M'+p.map(fmt).join('L');}
+  if(OVL[e.id]){let q=OVL[e.id].map(v=>[...v]);if(rev)q.reverse();q=attachEnd(dedupe(q),shA);q=attachEnd(q.reverse(),shB).reverse();if(rev)q.reverse();return roundPath(dedupe(q),S.cfg.radius*G);}
+  p=dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));
+  p=attachEnd(p,shA);p=attachEnd(p.reverse(),shB).reverse();
+  if(rev)p.reverse();
+  return roundPath(offsetPoly(dedupe(p),off),S.cfg.radius*G);
+}
+function distSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let t=l?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)}
+function toFree(e){
+  if(e.route==='free')return;
+  if(e.route==='arc'){const P=arcPts(e),k=Math.max(1,Math.floor(P.length/4));e.wp=[P[k],P[Math.floor(P.length/2)],P[P.length-1-k]].map(q=>[q[0]/G,q[1]/G]);e.route='free';e.arc=null;return}
+  e.wp=octPts(W(stById(e.a)),W(stById(e.b)),e.route).slice(1,-1).map(q=>[q[0]/G,q[1]/G]);
+  e.route='free';
+}
+function insertIdx(e,p){const C=ctrlPts(e);let best=0,bd=Infinity;for(let j=0;j<C.length-1;j++){const d=distSeg(p,C[j],C[j+1]);if(d<bd){bd=d;best=j;}}return best}
+function chevrons(e,d){
+  // one-way arrows placed along the drawn path; path runs from the lower id to the higher id
+  measure.setAttribute('d',d);let L=0;try{L=measure.getTotalLength()}catch(err){return ''}
+  if(L<8)return '';
+  const fwd=(e.dir===1)===!(e.a>e.b),n=Math.max(1,Math.round(L/70)),s=Math.max(3,S.cfg.width*.62),sw=Math.max(1.8,S.cfg.width*.32);
+  let o='';
+  for(let i=0;i<n;i++){
+    const t=L*(i+.5)/n,p=measure.getPointAtLength(t),q=measure.getPointAtLength(Math.min(L,t+1)),p0=t+1>L?measure.getPointAtLength(t-1):p;
+    let ang=Math.atan2(q.y-p0.y,q.x-p0.x)*180/Math.PI;if(!fwd)ang+=180;
+    o+=`<path d="M${(-s*.55).toFixed(1)} ${(-s).toFixed(1)}L${(s*.5).toFixed(1)} 0L${(-s*.55).toFixed(1)} ${s.toFixed(1)}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${ang.toFixed(1)})" fill="none" stroke="#fff" stroke-width="${sw.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  return o;
+}
+
+/* ---------- drawing ---------- */
+function badge(l){const s=l.short||'?';return `<span class="bdg${s.length<2?' one':''}" style="--c:${okColor(l.color)}">${esc(s)}</span>`}
+const ONEWAY_ICON='<svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><path d="M2 7H28" stroke="#555" stroke-width="7" stroke-linecap="round"/><path d="M12 3.5L16 7L12 10.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICONS=[{k:'ktx',label:'KTX',w:30},{k:'lrt',label:'LRT',w:28},{k:'train',label:'일반열차',w:14},{k:'air',label:'공항',w:14},{k:'ship',label:'여객선',w:14},{k:'branch',label:'분기역',w:14}];
+const ICON_DEFS=`<symbol id="ic-ktx" viewBox="0 0 30 14"><rect width="30" height="14" rx="3" fill="#1d1d1f"/><text x="15" y="10.6" text-anchor="middle" font-size="9.6" font-weight="900" font-style="italic" fill="#fff" font-family="Arial, Helvetica, sans-serif">KTX</text></symbol><symbol id="ic-lrt" viewBox="0 0 28 14"><rect width="28" height="14" rx="3" fill="#1d1d1f"/><text x="14" y="10.6" text-anchor="middle" font-size="9.6" font-weight="900" fill="#fff" font-family="Arial, Helvetica, sans-serif">LRT</text></symbol><symbol id="ic-train" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#1d1d1f"/><rect x="3.4" y="2" width="7.2" height="7.8" rx="1.9" fill="#fff"/><rect x="4.6" y="3.2" width="4.8" height="2.7" rx=".6" fill="#1d1d1f"/><circle cx="5.3" cy="7.9" r=".8" fill="#1d1d1f"/><circle cx="8.7" cy="7.9" r=".8" fill="#1d1d1f"/><path d="M4.6 12.3l1.2-2.1M9.4 12.3l-1.2-2.1" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/></symbol><symbol id="ic-air" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#1d1d1f"/><path d="M7 1.6c.55 0 .85.55.85 1.2v2.9l4 2.4v1.2l-4-1.25v2.35l1.15.95v.95L7 11.75l-2 .55v-.95l1.15-.95V8.15l-4 1.25V8.2l4-2.4V2.8c0-.65.3-1.2.85-1.2z" fill="#fff"/></symbol><symbol id="ic-fork" viewBox="0 0 14 14"><path d="M7 12.6V7.4L3.4 3.8M7 7.4l3.6-3.6" stroke="#1a1a1a" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.4 6.4V2.8H6M11.6 6.4V2.8H8" stroke="#1a1a1a" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="ic-branch" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#1d1d1f"/><path d="M7 12.4V7.6L3.6 4.2M7 7.6l3.4-3.4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.6 6V3.2h2.8M11.4 6V3.2H8.6" stroke="#fff" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="ic-ship" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#1d1d1f"/><path d="M2.8 8.1h8.4l-1.4 2.6H4.2z" fill="#fff"/><path d="M4.9 8V4.5h3.3V8M6.5 4.5V2.9" stroke="#fff" stroke-width="1.1" fill="none"/><path d="M2.4 12.2c1-.6 1.9-.6 2.9 0s1.9.6 2.9 0 1.9-.6 2.9 0" stroke="#fff" stroke-width=".9" fill="none"/></symbol>`;
+const tw=(t,fs)=>{let w=0;for(const ch of String(t||'')){const c=ch.codePointAt(0);w+=c>0x2e80?fs:c===32?fs*.3:fs*.58}return w};
+const LP_PREF={E:0,W:.25,S:.45,N:.45,SE:.8,NE:.8,SW:.9,NW:.9};
+let EXT={},BIG={},LPRES={},propsTab='info';
+const iconsOf=s=>(s.icons||[]).filter(k=>ICONS.some(i=>i.k===k));
+const LO=['h','v','ne','se'];
+function labelGeom(s,ext,dir,big){
+  const [x,y]=W(s),[ux,uy]=DIRS[dir]||DIRS.E,diag=ux&&uy,gap=diag?2:5;
+  const lx=x+ux*(ext[0]+gap),ly=y+uy*(ext[1]+gap),anchor=ux>0?'start':ux<0?'end':'middle';
+  const fs=big?15.5:12.5,efs=big?10:9,ic=iconsOf(s),lo=LO.includes(s.lo)?s.lo:'h';
+  const icW=ic.reduce((a,k)=>a+ICONS.find(i=>i.k===k).w+3,0)-(ic.length?3:0);
+  const place=(w,h)=>{const top=uy<0?ly-h:uy>0?ly+1:ly-h/2,x0=anchor==='start'?lx:anchor==='end'?lx-w:lx-w/2;return {top,x0}};
+  if(lo==='v'){
+    // written top to bottom, one letter under another; the English name runs down beside it
+    const chars=[...(s.name||'')],steps=chars.map(c=>c===' '?fs*.35:fs*1.02),nameH=steps.reduce((a,b)=>a+b,0);
+    const enH=s.en?tw(s.en,efs):0,cw=(s.name?fs:0)+(s.en?(s.name?3:0)+efs+1:0),colH=Math.max(nameH,enH);
+    const w=Math.max(cw,icW),h=colH+(ic.length?(colH?4:0)+14:0),{top,x0}=place(w,h);
+    return {lo,lx,top,x0,anchor,fs,efs,h,w,ic,icW,chars,steps,cw,colH,box:[x0-2,top-1,x0+w+2,top+h+2]};
+  }
+  const h=(s.name?fs:0)+(s.en?efs+3:0)+(ic.length?17:0);
+  const w=Math.max(s.name?tw(s.name,fs):0,s.en?tw(s.en,efs):0,icW);
+  if(lo==='ne'||lo==='se'){
+    // the name block tilted 45°, set as close to the station as it can go without touching it
+    const a=(lo==='ne'?-45:45)*Math.PI/180,c=Math.cos(a),sn=Math.sin(a),R=p=>[p[0]*c-p[1]*sn,p[0]*sn+p[1]*c];
+    const loc=[[-2,-1],[w+2,-1],[w+2,h+2],[-2,h+2]].map(R),mnx=Math.min(...loc.map(p=>p[0])),mny=Math.min(...loc.map(p=>p[1])),mxx=Math.max(...loc.map(p=>p[0])),mxy=Math.max(...loc.map(p=>p[1]));
+    const bw=mxx-mnx,bh=mxy-mny,{top,x0}=place(bw,bh);
+    const hx=ext[0]+3,hy=ext[1]+3,ul=Math.hypot(ux,uy)||1,u=[ux/ul,uy/ul];
+    const hits=t=>{const pts=loc.map(p=>[p[0]-mnx+x0-u[0]*t-x,p[1]-mny+top-u[1]*t-y]);
+      for(const ax of [[1,0],[0,1],[c,sn],[-sn,c]]){const pr=pts.map(p=>p[0]*ax[0]+p[1]*ax[1]),r=hx*Math.abs(ax[0])+hy*Math.abs(ax[1]);if(Math.max(...pr)<-r||Math.min(...pr)>r)return false;}return true};
+    let lo2=0,hi2=Math.max(bw,bh);if(!hits(hi2)){lo2=hi2;}else for(let i=0;i<14;i++){const m=(lo2+hi2)/2;if(hits(m))hi2=m;else lo2=m;}
+    const tx=x0-u[0]*lo2-mnx,ty=top-u[1]*lo2-mny,pts=loc.map(p=>[p[0]+tx,p[1]+ty]);
+    const box=[Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))];
+    return {lo,tx,ty,ang:lo==='ne'?-45:45,anchor:'start',fs,efs,h,w,ic,icW,box,poly:pts};
+  }
+  const {top,x0}=place(w,h);
+  return {lo,lx,top,anchor,fs,efs,h,w,ic,icW,box:[x0-2,top-1,x0+w+2,top+h+2]};
+}
+function labelSVG(s,L,exp){
+  if(!s.name&&!s.en&&!L.ic.length)return '';
+  const halo='stroke="#fff" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke"';
+  let o=`<g class="lbl"${exp?'':` data-k="lbl" data-id="${esc(s.id)}"`}>`;
+  const TX=(x,y,anchor,fs,fw,fill,str,extra='')=>{const base=`x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${fs}"${extra}`;
+    if(exp==='pdf'){const fam=fw>=900?' font-family="NanumGothicXB"':'';return `<text ${base}${fam} font-weight="${fw}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round">${str}</text><text ${base}${fam} font-weight="${fw}" fill="${fill}">${str}</text>`}
+    return `<text ${base} font-weight="${fw}" fill="${fill}" ${halo}>${str}</text>`};
+  const icons=(ix,yy)=>{let r='';for(const k of L.ic){const w=ICONS.find(i=>i.k===k).w;r+=`<use href="#ic-${k}" x="${ix.toFixed(1)}" y="${yy.toFixed(1)}" width="${w}" height="14"/>`;ix+=w+3;}return r};
+  const nfw=L.fs>14?900:700;
+  if(L.lo==='v'){
+    const off=L.anchor==='start'?0:L.anchor==='end'?L.w-L.cw:(L.w-L.cw)/2,cx=L.x0+off;let yy=L.top;
+    if(s.name){L.chars.forEach((ch,i)=>{if(ch!==' ')o+=TX(cx+L.fs/2,yy+L.fs*.86,'middle',L.fs,nfw,'#111',esc(ch));yy+=L.steps[i];});}
+    if(s.en){const ex=cx+(s.name?L.fs+3:0)+L.efs*.22;o+=`<g transform="translate(${ex.toFixed(1)} ${L.top.toFixed(1)}) rotate(90)">${TX(0,0,'start',L.efs,500,'#3f3f3f',esc(s.en))}</g>`;}
+    if(L.ic.length){const io=L.anchor==='start'?0:L.anchor==='end'?L.w-L.icW:(L.w-L.icW)/2;o+=icons(L.x0+io,L.top+L.colH+(L.colH?4:0));}
+    return o+'</g>';
+  }
+  let yy,inner='',X,A;
+  if(L.lo==='ne'||L.lo==='se'){yy=0;X=0;A='start';}else{yy=L.top;X=L.lx;A=L.anchor;}
+  if(s.name){yy+=L.fs*.86;inner+=TX(X,yy,A,L.fs,nfw,'#111',esc(s.name));yy+=L.fs*.14;}
+  if(s.en){yy+=L.efs+2;inner+=TX(X,yy,A,L.efs,500,'#3f3f3f',esc(s.en));}
+  if(L.ic.length){yy+=3;inner+=icons(A==='start'?X:A==='end'?X-L.icW:X-L.icW/2,yy);}
+  if(L.lo==='ne'||L.lo==='se')return o+`<g transform="translate(${L.tx.toFixed(1)} ${L.ty.toFixed(1)}) rotate(${L.ang})">${inner}</g></g>`;
+  return o+inner+'</g>';
+}
+function arcPts(e){
+  // a circular arc between the two stations: around the loop's centre if the line was made round, otherwise a gentle bow
+  const A=W(stById(e.a)),B=W(stById(e.b));let C;
+  if(Array.isArray(e.arc))C=[e.arc[0]*G,e.arc[1]*G];
+  else{const dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy)||1,n=[-dy/L,dx/L],h=L*.25*(e.arcFlip?-1:1),R=(L*L/4+h*h)/(2*Math.abs(h)),M=[(A[0]+B[0])/2,(A[1]+B[1])/2];C=[M[0]+n[0]*(h-Math.sign(h)*R),M[1]+n[1]*(h-Math.sign(h)*R)];}
+  const r0=Math.hypot(A[0]-C[0],A[1]-C[1]),r1=Math.hypot(B[0]-C[0],B[1]-C[1]),a0=Math.atan2(A[1]-C[1],A[0]-C[0]);
+  let da=Math.atan2(B[1]-C[1],B[0]-C[0])-a0;while(da>Math.PI)da-=2*Math.PI;while(da<=-Math.PI)da+=2*Math.PI;
+  const n=Math.max(6,Math.ceil(Math.abs(da)/(Math.PI/45))),out=[];
+  for(let i=0;i<=n;i++){const t=i/n,r=r0+(r1-r0)*t,a=a0+da*t;out.push([C[0]+r*Math.cos(a),C[1]+r*Math.sin(a)]);}
+  out[0]=A;out[n]=B;return out;
+}
+const basePts=e=>e.route==='arc'?arcPts(e):e.route==='free'&&e.wp.length?catmull(ctrlPts(e),8):dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));
+function leaveDir(e,sid){
+  const P=e.route==='arc'?arcPts(e):e.route==='free'&&e.wp.length?ctrlPts(e):dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));
+  const [p,q]=sid===e.a?[P[0],P[1]]:[P[P.length-1],P[P.length-2]];
+  const dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy)||1;return [dx/l,dy/l];
+}
+function edgeSamples(e){
+  const P=basePts(e),out=[];
+  for(let i=0;i<P.length-1;i++){const [a,b]=[P[i],P[i+1]],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/8));for(let j=0;j<n;j++)out.push([a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);}
+  return out;
+}
+const inPoly=P=>p=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c};
+function placeLabels(){
+  // greedy auto placement: avoid the lines leaving the station, other stations, line samples and labels already placed
+  const CELL=32,grid=new Map();
+  for(const e of S.edges)for(const p of edgeSamples(e)){const k=Math.floor(p[0]/CELL)+','+Math.floor(p[1]/CELL);let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(p);}
+  const inc={};for(const e of S.edges){(inc[e.a]||=[]).push(e);(inc[e.b]||=[]).push(e);}
+  const isAuto=s=>!DIRS[s.lp];
+  const order=S.stations.filter(s=>s.kind!=='via'&&(s.name||s.en||iconsOf(s).length)).sort((a,b)=>(isAuto(a)-isAuto(b))||((inc[b.id]?.length||0)-(inc[a.id]?.length||0)));
+  const res={},placed=[];
+  for(const s of order){
+    const ext=EXT[s.id]||[6,6],big=!!BIG[s.id];
+    if(!isAuto(s)){res[s.id]=s.lp;placed.push(labelGeom(s,ext,s.lp,big).box);continue}
+    const dirs=(inc[s.id]||[]).map(e=>leaveDir(e,s.id));let best='E',bs=Infinity;
+    for(const d in DIRS){
+      const LG=labelGeom(s,ext,d,big),b=LG.box,inL=LG.poly?inPoly(LG.poly):null,u=DIRS[d],ul=Math.hypot(u[0],u[1]);let sc=LP_PREF[d];if(s.lo==='ne'&&(d==='NE'||d==='SW')||s.lo==='se'&&(d==='SE'||d==='NW'))sc-=.75;
+      for(const v of dirs){const c=(u[0]*v[0]+u[1]*v[1])/ul;if(c>.92)sc+=6;else if(c>.6)sc+=1.5;}
+      for(let cx=Math.floor(b[0]/CELL);cx<=Math.floor(b[2]/CELL);cx++)for(let cy=Math.floor(b[1]/CELL);cy<=Math.floor(b[3]/CELL);cy++){const a=grid.get(cx+','+cy);if(a)for(const p of a)if(p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3]&&(!inL||inL(p)))sc+=.8;}
+      for(const o of S.stations){if(o.id===s.id)continue;const ox=o.x*G,oy=o.y*G,[hx,hy]=EXT[o.id]||[6,6];if(ox+hx>b[0]&&ox-hx<b[2]&&oy+hy>b[1]&&oy-hy<b[3])sc+=8;}
+      for(const pb of placed)if(pb[0]<b[2]&&pb[2]>b[0]&&pb[1]<b[3]&&pb[3]>b[1])sc+=10;
+      if(sc<bs){bs=sc;best=d;}
+    }
+    res[s.id]=best;placed.push(labelGeom(s,ext,best,big).box);
+  }
+  return res;
+}
+let DOTS={},OVL={},ENDO={},DSH={},VIAORD={};
+function corridorLayout(groups,sp,idx){
+  // Different lines that run along the same stretch (not just between the same two stations) are drawn
+  // side by side instead of on top of each other. A line that actually stops along the stretch keeps
+  // the middle; the others step aside, with a short smooth jog where the shared stretch begins and ends.
+  const paths={},endOff={},segs=[],base={},stLines={},lineSt={};
+  for(const e of S.edges)for(const sid of [e.a,e.b]){(stLines[sid]||=new Set()).add(e.line);(lineSt[e.line]||=new Map()).set(sid,W(stById(sid)));}
+  for(const e of S.edges){
+    if((e.route==='free'&&e.wp.length)||e.route==='arc')continue;const gk=e.a<e.b?e.a+'|'+e.b:e.b+'|'+e.a;if(groups[gk].length>1)continue;
+    const P=dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));if(e.a>e.b)P.reverse();base[e.id]={e,P};
+    for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<2)continue;
+      let d=[(b[0]-a[0])/L,(b[1]-a[1])/L],ang=Math.atan2(d[1],d[0]);if(ang<-1e-6||ang>=Math.PI-1e-6){d=[-d[0],-d[1]];ang=Math.atan2(d[1],d[0]);}
+      const kq=Math.round(ang/(Math.PI/4));if(Math.abs(ang-kq*Math.PI/4)>.01)continue;
+      const N=[-d[1],d[0]],ta=d[0]*a[0]+d[1]*a[1],tb=d[0]*b[0]+d[1]*b[1];
+      segs.push({e,i,d,N,k:kq%4,c:N[0]*a[0]+N[1]*a[1],t0:Math.min(ta,tb),t1:Math.max(ta,tb),ps:[]});}
+  }
+  const byK={};segs.forEach(q=>(byK[q.k]||=[]).push(q));
+  for(const k in byK){const arr=byK[k].sort((p,q)=>p.c-q.c);let i=0;
+    while(i<arr.length){let j=i+1;while(j<arr.length&&arr[j].c-arr[j-1].c<1.5)j++;const cl=arr.slice(i,j);i=j;
+      if(new Set(cl.map(q=>q.e.line)).size<2)continue;
+      const c=cl.reduce((t,q)=>t+q.c,0)/cl.length,d=cl[0].d,N=cl[0].N,bs=[...new Set(cl.flatMap(q=>[q.t0,q.t1]))].sort((x,y)=>x-y),runs=[];
+      for(let q=0;q<bs.length-1;q++){const u=bs[q],v=bs[q+1];if(v-u<1)continue;
+        const ls=[...new Set(cl.filter(x=>x.t0<=u+.5&&x.t1>=v-.5).map(x=>x.e.line))].sort((x,y)=>idx[x]-idx[y]);if(ls.length<2)continue;
+        const key=ls.join(','),last=runs[runs.length-1];if(last&&last.key===key&&Math.abs(last.v-u)<1)last.v=v;else runs.push({u,v,key,ls});}
+      // which side each line peels off to at the two ends of the shared stretch
+      const sideOf=(l,r)=>{let sc=0;
+        // follow each line past either end of the shared stretch to where it actually turns off, and note which side it goes
+        for(const [tEnd,sg] of [[r.u,-1],[r.v,1]]){let best=null;
+          for(const e of S.edges){if(e.line!==l)continue;const P=basePts(e);
+            for(let k=0;k<P.length;k++){const V=P[k];if(Math.abs(N[0]*V[0]+N[1]*V[1]-c)>1.5)continue;const t=d[0]*V[0]+d[1]*V[1],dist=(t-tEnd)*sg;if(dist<-1)continue;
+              for(const m of [k-1,k+1]){if(m<0||m>=P.length)continue;const w=[P[m][0]-V[0],P[m][1]-V[1]],wl=Math.hypot(w[0],w[1])||1;if(Math.abs((w[0]*d[0]+w[1]*d[1])/wl)>.99)continue;
+                if(!best||dist<best.dist)best={dist,s:(w[0]*N[0]+w[1]*N[1])/wl};}}}
+          if(best){sc+=best.s;if(best.dist<2)turned[l]=(turned[l]||0)+1;}}
+        return sc};
+      const turned={};
+      for(const r of runs){
+        // a line "belongs" here if it has a stop on this stretch that the other lines do not share
+        const natives=r.ls.filter(l=>{for(const [sid,p] of lineSt[l]||[]){if(Math.abs(N[0]*p[0]+N[1]*p[1]-c)>1.5)continue;const t=d[0]*p[0]+d[1]*p[1];
+          if(t<r.u-1||t>r.v+1)continue;if(!r.ls.every(x=>stLines[sid]?.has(x)))return true;}return false;});
+        r.off={};
+        for(const k in turned)delete turned[k];
+        const sc={};r.ls.forEach(l=>sc[l]=sideOf(l,r));
+        const vias=S.stations.filter(x=>(x.kind==='via'||(Array.isArray(x.dots)&&x.dots.length))&&Math.abs(N[0]*x.x*G+N[1]*x.y*G-c)<1.5&&(t=>t>=r.u-1&&t<=r.v+1)(d[0]*x.x*G+d[1]*x.y*G));
+        const ord=viaOrder([...r.ls].sort((a,b)=>(sc[a]-sc[b])||(idx[a]-idx[b])),l=>l,N,vias);
+        // a line that stops here keeps the middle; failing that, a line that runs dead straight past both ends does
+        const straight=r.ls.filter(l=>!turned[l]);
+        const zero=natives.length===1?ord.indexOf(natives[0]):straight.length===1?ord.indexOf(straight[0]):(ord.length-1)/2;ord.forEach((l,k)=>r.off[l]=(k-zero)*sp);
+      }
+      for(const q of cl)for(const r of runs){const o=r.off[q.e.line];if(o===undefined||!o)continue;const u=Math.max(r.u,q.t0),v=Math.min(r.v,q.t1);if(v-u>.5)q.ps.push({u,v,o,N});}
+    }}
+  const segOf=new Map();segs.forEach(q=>segOf.set(q.e.id+'#'+q.i,q));
+  for(const id in base){const {e,P}=base[id],pieces=[];let any=false;
+    for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,dir=[(b[0]-a[0])/L,(b[1]-a[1])/L],q=segOf.get(id+'#'+i);
+      const N=q?q.N:[-dir[1],dir[0]];
+      if(!q||!q.ps.length){pieces.push({a,b,o:0,N,dir,seg:i,len:L});continue}
+      any=true;const ta=q.d[0]*a[0]+q.d[1]*a[1],sgn=Math.sign((q.d[0]*b[0]+q.d[1]*b[1])-ta)||1;
+      // walk the segment from a to b, splitting where the side-step starts or stops
+      const marks=[0,L];q.ps.forEach(p=>{marks.push((p.u-ta)*sgn,(p.v-ta)*sgn);});
+      const ms=[...new Set(marks.map(m=>Math.max(0,Math.min(L,m))))].sort((x,y)=>x-y);
+      for(let m=0;m<ms.length-1;m++){const s0=ms[m],s1=ms[m+1];if(s1-s0<.5)continue;const mid=ta+sgn*(s0+s1)/2,hit=q.ps.find(p=>mid>=p.u-.01&&mid<=p.v+.01);
+        pieces.push({a:addv(a,[dir[0]*s0,dir[1]*s0]),b:addv(a,[dir[0]*s1,dir[1]*s1]),o:hit?hit.o:0,N,dir,seg:i,len:s1-s0});}
+    }
+    if(!any)continue;
+    const sh=p=>[p.N[0]*p.o,p.N[1]*p.o],out=[addv(pieces[0].a,sh(pieces[0]))];
+    for(let k=0;k<pieces.length-1;k++){const A=pieces[k],B=pieces[k+1],Ab=addv(A.b,sh(A)),Ba=addv(B.a,sh(B));
+      if(A.seg===B.seg){if(Math.abs(A.o-B.o)>.01){const J=Math.min(12+Math.abs(A.o-B.o)*1.4,A.len*.45,B.len*.45);out.push(addv(Ab,[-A.dir[0]*J/2,-A.dir[1]*J/2]),addv(Ba,[B.dir[0]*J/2,B.dir[1]*J/2]));}}
+      else{const den=A.dir[0]*B.dir[1]-A.dir[1]*B.dir[0];
+        if(Math.abs(den)<1e-6)out.push(Ab,Ba);
+        else{const t=((Ba[0]-Ab[0])*B.dir[1]-(Ba[1]-Ab[1])*B.dir[0])/den;out.push(addv(Ab,[A.dir[0]*t,A.dir[1]*t]));}}}
+    const last=pieces[pieces.length-1];out.push(addv(last.b,sh(last)));
+    paths[id]=out;const cs=e.a<e.b?e.a:e.b,ce=cs===e.a?e.b:e.a;
+    if(pieces[0].o)endOff[id+'|'+cs]=sh(pieces[0]);if(last.o)endOff[id+'|'+ce]=sh(last);
+  }
+  return {paths,endOff};
+}
+let CURV={};
+const isCurved=e=>(e.route==='free'&&e.wp.length)||e.route==='arc';
+function resample(P,stp){
+  const out=[P[0]];let need=stp;
+  for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let s=0;
+    while(L-s>=need){s+=need;out.push([a[0]+(b[0]-a[0])*s/L,a[1]+(b[1]-a[1])*s/L]);need=stp;}need-=L-s;}
+  const l=out[out.length-1],z=P[P.length-1];if(Math.hypot(z[0]-l[0],z[1]-l[1])>.5)out.push(z);else out[out.length-1]=z;
+  return out;
+}
+function curvedLayout(off,sp,idx){
+  // A freely drawn or arc-shaped line that runs alongside another line is set exactly one lane beside it,
+  // on the side it really comes from (or the side its dot is on, if the dot order was set by hand),
+  // so the two run neatly side by side into the station instead of overlapping and crossing at the end.
+  const out={},endOff={},refs=[];
+  const push=(P,line)=>{for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<1)continue;
+    const u=[(b[0]-a[0])/L,(b[1]-a[1])/L];refs.push({line,a,u,L,N:[-u[1],u[0]],bb:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]});}};
+  for(const e of S.edges){if(isCurved(e))continue;let P=OVL[e.id];if(!P){P=basePts(e);if(e.a>e.b)P=P.slice().reverse();P=offsetPoly(P,off[e.id]||0);}push(P,e.line);}
+  const thr=sp*.9;
+  const curved=S.edges.filter(e=>isCurved(e)&&!off[e.id]).sort((a,b)=>(idx[a.line]-idx[b.line])||(a.id<b.id?-1:1));
+  for(const e of curved){
+    const P=resample(basePts(e),4),n=P.length;if(n<3){continue}
+    const T=P.map((p,i)=>{const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l]});
+    const hit=P.map((p,i)=>{let best=null;
+      for(const r of refs){if(r.line===e.line)continue;if(p[0]<r.bb[0]-thr||p[0]>r.bb[2]+thr||p[1]<r.bb[1]-thr||p[1]>r.bb[3]+thr)continue;
+        if(Math.abs(r.u[0]*T[i][0]+r.u[1]*T[i][1])<.97)continue;
+        const v=[p[0]-r.a[0],p[1]-r.a[1]],t=v[0]*r.u[0]+v[1]*r.u[1];if(t<-1||t>r.L+1)continue;
+        const sd=v[0]*r.N[0]+v[1]*r.N[1];if(Math.abs(sd)<thr&&(!best||Math.abs(sd)<Math.abs(best.sd)))best={r,sd};}
+      return best;});
+    // group the touching stretches into runs (small gaps are bridged)
+    const runs=[];for(let i=0;i<n;i++){if(!hit[i])continue;const l=runs[runs.length-1];if(l&&i-l[1]<=3)l[1]=i;else runs.push([i,i]);}
+    const runsOk=runs.filter(([i0,i1])=>(i1-i0)*4>=20);if(!runsOk.length)continue;
+    const D=P.map(()=>[0,0]),Wt=P.map(()=>0);
+    for(const [i0,i1] of runsOk){
+      const ref=(hit[i0]||hit[i1]).r,N=ref.N,sdAt=q=>(q[0]-ref.a[0])*N[0]+(q[1]-ref.a[1])*N[1];
+      const atA=i0<=2,atB=i1>=n-3;let side=0;
+      // a dot order set by hand at the station decides the side
+      for(const [touch,sid] of [[atA,e.a],[atB,e.b]]){if(!touch||side)continue;const st=stById(sid);
+        if(!st||st.kind==='via'||!Array.isArray(st.dots))continue;const ra=st.dots.indexOf(e.line),rb=st.dots.indexOf(ref.line);if(ra<0||rb<0)continue;
+        const ax=dotAxis(st,N),c=ax[0]*N[0]+ax[1]*N[1];if(Math.abs(c)<.5)continue;side=Math.sign(ra-rb)*Math.sign(c);}
+      // otherwise: the side it peels off to where the shared stretch ends
+      if(!side){let sc=0;if(!atA)sc+=Math.sign(sdAt(P[Math.max(0,i0-6)]));if(!atB)sc+=Math.sign(sdAt(P[Math.min(n-1,i1+6)]));
+        if(!sc){let m=0;for(let i=i0;i<=i1;i++)if(hit[i])m+=hit[i].sd;sc=m;}side=sc<0?-1:1;}
+      const want=side*sp;
+      // if it has to cross over to reach its side, cross in a long smooth sweep rather than a sharp kink
+      const peel=[];if(!atA)peel.push(Math.sign(sdAt(P[Math.max(0,i0-6)])));if(!atB)peel.push(Math.sign(sdAt(P[Math.min(n-1,i1+6)])));
+      const ramp=peel.some(v=>v&&v!==side)?72:28;
+      for(let i=i0;i<=i1;i++){const h=hit[i],sd=h&&h.r.line===ref.line?h.sd:sdAt(P[i]),k=want-sd;D[i]=[N[0]*k,N[1]*k];Wt[i]=1;}
+      // ease in and out where the line joins or leaves the stretch
+      for(const [from,dir,lim] of [[i0,-1,0],[i1,1,n-1]]){const d0=D[from];for(let j=1;j*4<=ramp;j++){const i=from+dir*j;if(i<0||i>n-1||Wt[i]>=1)break;
+        const w=.5+.5*Math.cos(Math.PI*j*4/ramp);if(w>Wt[i]){D[i]=[d0[0]*w,d0[1]*w];Wt[i]=w;}}}
+    }
+    const Q=P.map((p,i)=>addv(p,D[i]));out[e.id]=Q;
+    const sa=e.a,sb=e.b;if(Math.hypot(...D[0])>.5)endOff[e.id+'|'+sa]=D[0];if(Math.hypot(...D[n-1])>.5)endOff[e.id+'|'+sb]=D[n-1];
+    push(Q,e.line);
+  }
+  return {paths:out,endOff};
+}
+function fadeEnd(P,sh){
+  // move the end of a curve onto its dot, blending the move out over a short distance
+  if(!sh||(!sh[0]&&!sh[1]))return P;let tot=0;for(let i=1;i<P.length;i++)tot+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);
+  const R=Math.min(40,tot/3);let s=0;return P.map((p,i)=>{if(i)s+=Math.hypot(p[0]-P[i-1][0],p[1]-P[i-1][1]);if(s>=R)return p;const w=.5+.5*Math.cos(Math.PI*s/R);return [p[0]+sh[0]*w,p[1]+sh[1]*w]});
+}
+function walkSide(line,X,dir,N,skip){
+  // follow a line out of X in direction dir until it first turns off that axis; report which side (along N) it turns to
+  let cur=X;const seen=new Set(skip);
+  for(let step=0;step<16;step++){
+    const cands=S.edges.filter(e=>e.line===line&&!seen.has(e.id)&&(e.a===cur||e.b===cur));if(!cands.length)return 0;
+    let best=null,bd=-2;for(const e of cands){const u=leaveDir(e,cur),dd=u[0]*dir[0]+u[1]*dir[1];if(dd>bd){bd=dd;best=e;}}
+    seen.add(best.id);let P=basePts(best);if(best.a!==cur)P=P.slice().reverse();
+    for(let i=0;i<P.length-1;i++){const v=[P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]],l=Math.hypot(v[0],v[1]);if(l<1)continue;
+      const w=[v[0]/l,v[1]/l];if(Math.abs(w[0]*dir[0]+w[1]*dir[1])<.99)return w[0]*N[0]+w[1]*N[1];}
+    cur=best.a===cur?best.b:best.a;
+  }
+  return 0;
+}
+function laneAxis(st){
+  // the across-the-track direction at a pass-through junction, pointing right (or down for horizontal tracks)
+  const e=S.edges.find(x=>x.a===st.id||x.b===st.id);if(!e)return [1,0];const d=leaveDir(e,st.id);let L=[d[1],-d[0]];
+  if(L[0]<-1e-6||(Math.abs(L[0])<1e-6&&L[1]<0))L=[-L[0],-L[1]];return L;
+}
+function dotAxis(st,N){
+  // which way the dots of a station run (as numbered 1,2,3…) when lines arrive across N
+  if(st.kind==='via')return laneAxis(st);
+  if(st.xo==='h')return [1,0];if(st.xo==='v')return [0,1];
+  return N[0]<-1e-6||(Math.abs(N[0])<1e-6&&N[1]<0)?[-N[0],-N[1]]:N;
+}
+function viaOrder(ord,lineOf,N,at){
+  // a junction or transfer station where the order was set by hand overrides the automatic order
+  for(const st of at){if(!st||!Array.isArray(st.dots)||!st.dots.length)continue;
+    const L=dotAxis(st,N);if(st.kind!=='via'&&(Math.abs(N[0]*L[0]+N[1]*L[1])<.5||ord.filter(x=>st.dots.includes(lineOf(x))).length<2))continue;
+    const rank=x=>{const i=st.dots.indexOf(lineOf(x));return i<0?99:i};
+    const o=[...ord].sort((a,b)=>rank(a)-rank(b));return N[0]*L[0]+N[1]*L[1]<0?o.reverse():o;}
+  return ord;
+}
+function bundleOffsets(g,off,sp){
+  // Lines sharing a corridor are drawn side by side. If exactly one of them runs straight on past the corridor,
+  // it keeps the middle so it stays perfectly straight, and the others step aside toward where they come from.
+  const n=g.length;if(n===1){off[g[0].id]=0;return}
+  const e0=g[0],cs=e0.a<e0.b?e0.a:e0.b,ce=cs===e0.a?e0.b:e0.a,pd=leaveDir(e0,cs),N=[-pd[1],pd[0]],ids=new Set(g.map(e=>e.id));
+  const info=g.map(e=>{let straight=0,side=0;
+    for(const X of [cs,ce]){const bd=leaveDir(e0,X);
+      for(const o of S.edges){if(ids.has(o.id)||o.line!==e.line||(o.a!==X&&o.b!==X))continue;const u=leaveDir(o,X);if(u[0]*bd[0]+u[1]*bd[1]<-.95)straight++;}
+      // where does this line go once it leaves the shared stretch? follow it to its first turn
+      side+=walkSide(e.line,X,[-bd[0],-bd[1]],N,ids);}
+    return {e,straight,side};});
+  const maxS=Math.max(...info.map(i=>i.straight)),anchors=maxS>0?info.filter(i=>i.straight===maxS):[];
+  // order the lines by which side they leave towards, so they never have to cross each other
+  const ord=viaOrder([...info].sort((a,b)=>(a.side-b.side)||(g.indexOf(a.e)-g.indexOf(b.e))),i=>i.e.line,N,[stById(cs),stById(ce)]);
+  const zero=anchors.length===1?ord.indexOf(anchors[0]):(n-1)/2;
+  ord.forEach((i,k)=>{off[i.e.id]=(k-zero)*sp;});
+}
+function build(exp){
+  const rd=Math.max(4.6,S.cfg.width*.8),step=rd*2+2.6,sp=step,groups={},idx={};S.lines.forEach((l,i)=>idx[l.id]=i);
+  for(const e of S.edges){const k=e.a<e.b?e.a+'|'+e.b:e.b+'|'+e.a;(groups[k]||=[]).push(e);}
+  const off={},touch={};
+  for(const k in groups){const g=groups[k].sort((a,b)=>(idx[a.line]-idx[b.line])||(a.id<b.id?-1:1));
+    bundleOffsets(g,off,sp);
+    if(g.length>1)for(const sid of [g[0].a,g[0].b])if(!touch[sid]||touch[sid].length<g.length)touch[sid]=g;}
+  const CL=corridorLayout(groups,sp,idx);OVL=CL.paths;ENDO=CL.endOff;
+  const CV=curvedLayout(off,sp,idx);CURV=CV.paths;Object.assign(ENDO,CV.endOff);
+  const incE={};for(const e of S.edges){(incE[e.a]||=[]).push(e);(incE[e.b]||=[]).push(e);}
+  RAD={};EXT={};BIG={};SHIFT={};ESH={};DOTS={};DSH={};const marks={};
+  // where an edge's parallel-offset puts it as it reaches station sid
+  const offVec=(e,sid)=>{const eo=ENDO[e.id+'|'+sid];if(eo)return eo;const o=off[e.id];if(!o)return [0,0];const cs=e.a<e.b?e.a:e.b,ld=leaveDir(e,sid),pd=sid===cs?ld:[-ld[0],-ld[1]];return [-pd[1]*o,pd[0]*o]};
+  const perms=a=>a.length<=1?[a]:a.flatMap((x,i)=>perms([...a.slice(0,i),...a.slice(i+1)]).map(p=>[x,...p]));
+  const R2=Math.SQRT1_2,LAMBDA=.012;
+  for(const s of S.stations){
+    const es=incE[s.id]||[],ls=[...new Set(es.map(e=>e.line))].sort((a,b)=>idx[a]-idx[b]),n=ls.length;
+    if(s.kind==='via'){
+      // a junction the trains pass through: no stop marker, lines run on through it side by side, just the junction icon in the middle
+      {const L=laneAxis(s),pr={};for(const l of ls){const v=es.filter(e=>e.line===l).map(e=>offVec(e,s.id));pr[l]=v.reduce((t,q)=>t+q[0]*L[0]+q[1]*L[1],0)/(v.length||1);}VIAORD[s.id]=[...ls].sort((a,b)=>(pr[a]-pr[b])||(idx[a]-idx[b]));
+        // the junction marker is a stadium laid across all the lanes, like a transfer capsule, with the fork arrow inside
+        const vals=Object.values(pr),lo=vals.length?Math.min(...vals):0,hi=vals.length?Math.max(...vals):0,hw=rd+2.2,hl=(hi-lo)/2+hw,mid=(lo+hi)/2;
+        const hx=Math.abs(L[0]*mid)+Math.abs(L[0])*hl+Math.abs(L[1])*hw,hy=Math.abs(L[1]*mid)+Math.abs(L[1])*hl+Math.abs(L[0])*hw;
+        marks[s.id]={n,via:true,L,mid,hl,hw,hide:!!s.viaHide};RAD[s.id]=s.viaHide?6:Math.max(hx,hy);EXT[s.id]=s.viaHide?[6,6]:[hx,hy];}
+      for(const l of ls){const le=es.filter(e=>e.line===l),cs=le.map(e=>({e,o:offVec(e,s.id),d:leaveDir(e,s.id)}));
+        let p=null;if(cs.length===2){const [A,B]=cs,den=A.d[0]*B.d[1]-A.d[1]*B.d[0];
+          if(Math.abs(den)<1e-6)p=[(A.o[0]+B.o[0])/2,(A.o[1]+B.o[1])/2];
+          else{const t=((B.o[0]-A.o[0])*B.d[1]-(B.o[1]-A.o[1])*B.d[0])/den;p=[A.o[0]+A.d[0]*t,A.o[1]+A.d[1]*t];if(Math.hypot(p[0],p[1])>4*sp)p=[(A.o[0]+B.o[0])/2,(A.o[1]+B.o[1])/2];}}
+        for(const c of cs){const q=p||c.o;ESH[c.e.id+'|'+s.id]=[q[0]-c.o[0],q[1]-c.o[1]];}}
+      continue;
+    }
+    if(n<2){const r=n?Math.max(2.2,S.cfg.width*.34):4.5;RAD[s.id]=Math.max(r,4);EXT[s.id]=[Math.max(r,4),Math.max(r,4)];marks[s.id]={n,r};
+      const vs=es.map(e=>offVec(e,s.id));if(vs.length&&vs.every(v=>Math.hypot(v[0]-vs[0][0],v[1]-vs[0][1])<.5)&&Math.hypot(...vs[0])>.5)DSH[s.id]=vs[0];continue}
+    // Fit the capsule so every line runs straight into its own dot: try each direction and dot order,
+    // solve for the small shift of the capsule that best puts each dot on its line, keep the best.
+    const cons={};for(const e of es)(cons[e.line]||=[]).push({o:offVec(e,s.id),d:leaveDir(e,s.id),w:1});
+    // a line that turns here can only be straight on one side; try keeping either side straight and let the corner take the rest
+    const bends=Object.values(cons).filter(c=>c.length===2&&c[0].d[0]*c[1].d[0]+c[0].d[1]*c[1].d[1]>-.95);
+    const variants=bends.length>3?[null]:Array.from({length:1<<bends.length},(_,m)=>m);
+    const axes=s.xo==='h'?[[1,0]]:s.xo==='v'?[[0,1]]:[[1,0],[0,1],[R2,R2],[R2,-R2]];
+    const fixed=Array.isArray(s.dots)&&s.dots.length?[...s.dots.filter(l=>ls.includes(l)),...ls.filter(l=>!s.dots.includes(l))]:null;
+    const orders=fixed?[fixed]:n<=5?perms(ls):[ls,[...ls].reverse()],len=(n-1)*step;
+    let best=null;
+    for(const vm of variants)for(const a of axes)for(const ord of orders){
+      bends.forEach((c,j)=>{if(vm===null){c[0].w=c[1].w=.3}else{const k=(vm>>j)&1;c[k].w=1;c[1-k].w=.04;}});
+      let A11=LAMBDA,A12=0,A22=LAMBDA,b1=0,b2=0;const rows=[];
+      ord.forEach((l,i)=>{const t=-len/2+i*step;for(const c of cons[l]){const q=Math.sqrt(c.w),r=[c.d[1]*q,-c.d[0]*q],bb=((c.o[0]*c.d[1]-c.o[1]*c.d[0])-t*(a[0]*c.d[1]-a[1]*c.d[0]))*q;
+        rows.push([r,bb]);A11+=r[0]*r[0];A12+=r[0]*r[1];A22+=r[1]*r[1];b1+=r[0]*bb;b2+=r[1]*bb;}});
+      const det=A11*A22-A12*A12,c=[(b1*A22-b2*A12)/det,(A11*b2-A12*b1)/det];
+      let cost=LAMBDA*(c[0]*c[0]+c[1]*c[1])+(a[0]&&a[1]?10:0);for(const [r,bb] of rows){const v=r[0]*c[0]+r[1]*c[1]-bb;cost+=v*v;}
+      if(!best||cost<best.cost-1e-6)best={cost,a,ord,c};
+    }
+    const {a:axis,ord:order,c}=best,hl=len/2+rd+2.2,hw=rd+2.2;
+    const hx=Math.abs(c[0])+Math.abs(axis[0])*hl+Math.abs(axis[1])*hw,hy=Math.abs(c[1])+Math.abs(axis[1])*hl+Math.abs(axis[0])*hw;
+    marks[s.id]={n,order,axis,c,hl,hw,len};RAD[s.id]=Math.max(hx,hy);EXT[s.id]=[hx,hy];BIG[s.id]=true;DOTS[s.id]=order;
+    order.forEach((l,i)=>{const t=-len/2+i*step;SHIFT[s.id+'|'+l]=[c[0]+axis[0]*t,c[1]+axis[1]*t];});
+    for(const e of es){const p=SHIFT[s.id+'|'+e.line],o=offVec(e,s.id);ESH[e.id+'|'+s.id]=[p[0]-o[0],p[1]-o[1]];}
+  }
+  let glow='',edges='',arrows='',hits='',sts='',lbls='';
+  for(const e of S.edges){
+    const L=lineById(e.line),d=edgePath(e,off[e.id]);
+    if(!exp&&SE.has(e.id))glow+=`<path d="${d}" class="glow" stroke-width="${S.cfg.width+12}"/>`;
+    edges+=`<path d="${d}" stroke="${okColor(L?.color)}" stroke-width="${S.cfg.width}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if(e.dir)arrows+=chevrons(e,d);
+    if(!exp)hits+=`<path d="${d}" class="hit" data-k="edge" data-id="${esc(e.id)}"/>`;
+  }
+  LPRES=placeLabels();
+  for(const s of S.stations){
+    const [x,y]=W(s),m=marks[s.id];
+    if(m.via){if(!m.hide){const cx=x+m.L[0]*m.mid,cy=y+m.L[1]*m.mid,ang=(Math.atan2(m.L[1],m.L[0])*180/Math.PI).toFixed(1),a=m.hw*1.75;
+      sts+=`<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${ang})"><rect x="${(-m.hl).toFixed(1)}" y="${(-m.hw).toFixed(1)}" width="${(2*m.hl).toFixed(1)}" height="${(2*m.hw).toFixed(1)}" rx="${m.hw.toFixed(1)}" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/><use href="#ic-fork" x="${(-a/2).toFixed(1)}" y="${(-a/2).toFixed(1)}" width="${a.toFixed(1)}" height="${a.toFixed(1)}"/></g>`;}}
+    else if(m.n===0)sts+=`<circle cx="${x}" cy="${y}" r="4.5" fill="#fff" stroke="#9aa0a6" stroke-width="2"/>`;
+    else if(m.n===1){const v=DSH[s.id]||[0,0];sts+=`<circle cx="${(x+v[0]).toFixed(1)}" cy="${(y+v[1]).toFixed(1)}" r="${m.r.toFixed(1)}" fill="#fff"/>`;}
+    else{const ang=Math.atan2(m.axis[1],m.axis[0])*180/Math.PI;
+      sts+=`<g transform="translate(${(x+m.c[0]).toFixed(1)} ${(y+m.c[1]).toFixed(1)}) rotate(${ang.toFixed(1)})"><rect x="${(-m.hl).toFixed(1)}" y="${(-m.hw).toFixed(1)}" width="${(2*m.hl).toFixed(1)}" height="${(2*m.hw).toFixed(1)}" rx="${m.hw.toFixed(1)}" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/>`+m.order.map((l,i)=>`<circle cx="${(-m.len/2+i*step).toFixed(1)}" cy="0" r="${rd.toFixed(1)}" fill="${okColor(lineById(l)?.color)}"/>`).join('')+'</g>';}
+    if(!exp){
+      sts+=`<circle class="sthit" data-k="st" data-id="${esc(s.id)}" cx="${x}" cy="${y}" r="${Math.max(RAD[s.id]+4,COARSE?20:13)}"/>`;
+      // each colour dot of a transfer station is its own handle, so a drag can start from the line you mean
+      if(m.n>1&&!m.via)m.order.forEach(l=>{const sh=SHIFT[s.id+'|'+l];sts+=`<circle class="dothit" data-k="dot" data-id="${esc(s.id)}" data-line="${esc(l)}" cx="${(x+sh[0]).toFixed(1)}" cy="${(y+sh[1]).toFixed(1)}" r="${(step/2).toFixed(1)}"/>`;});
+    }
+    if(s.kind!=='via')lbls+=labelSVG(s,labelGeom(s,EXT[s.id],LPRES[s.id]||'E',BIG[s.id]),exp);
+  }
+  return {glow,edges,arrows,hits,sts,lbls};
+}
+function bgRect(){const b=S.bg;return {x:b.x,y:b.y,w:b.w0*b.scale,h:b.h0*b.scale}}
+function renderBg(){
+  const b=S.bg;
+  if(!b||!BGSRC||!b.show){bgImg.style.display='none';return}
+  if(bgHref!==BGSRC){bgImg.setAttribute('href',BGSRC);bgHref=BGSRC;}
+  const r=bgRect();
+  bgImg.setAttribute('x',r.x);bgImg.setAttribute('y',r.y);bgImg.setAttribute('width',r.w);bgImg.setAttribute('height',r.h);bgImg.setAttribute('opacity',b.opacity);
+  bgImg.style.display='';
+}
+function render(){
+  const b=build(false);
+  $('#glow').innerHTML=b.glow;$('#edges').innerHTML=b.edges;$('#arrows').innerHTML=b.arrows;$('#hits').innerHTML=b.hits;$('#stations').innerHTML=b.sts;$('#labels').innerHTML=b.lbls;
+  $('#grid').style.display=S.cfg.grid?'':'none';
+  renderBg();renderOverlay();renderLegend();
+}
+function renderOverlay(){
+  if(REVIEW){renderReviewOverlay();return}
+  if(sketch.length||drag?.type==='sketch')renderSketch();
+  let o='';const k=view.k;
+  if(bgMove&&S.bg&&BGSRC){const r=bgRect();o+=`<rect class="bgframe" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;}
+  for(const id of SS){const s=stById(id);if(s){const [x,y]=W(s);o+=`<circle cx="${x}" cy="${y}" r="${(RAD[s.id]||6)+6}" class="selring"/>`;}}
+  for(const e of S.edges){
+    if(e.route!=='free'||!e.wp.length)continue;
+    const isSel=SE.has(e.id);if(!isSel&&tool!=='bend')continue;
+    if(isSel)o+=`<path d="M${ctrlPts(e).map(fmt).join('L')}" class="ctrl"/>`;
+    e.wp.forEach((q,i)=>o+=`<circle class="wp" data-k="wp" data-id="${esc(e.id)}" data-i="${i}" cx="${(q[0]*G).toFixed(1)}" cy="${(q[1]*G).toFixed(1)}" r="${((COARSE?12:6.5)/Math.sqrt(k)).toFixed(1)}"/>`);
+  }
+  if(drag?.type==='reroute'){const ed=edgeById(drag.id);if(ed){const A=W(stById(ed.a)),B=W(stById(ed.b)),t=drag.target&&stById(drag.target),m=t?W(t):drag.p,L=lineById(ed.line);
+    o+=`<path d="M${fmt(A)}L${fmt(m)}L${fmt(B)}" class="preview" stroke="${okColor(L?.color)}" stroke-width="${S.cfg.width}" stroke-dasharray="${S.cfg.width*1.6} ${S.cfg.width}"/>`;
+    if(t)o+=`<circle cx="${m[0]}" cy="${m[1]}" r="${(RAD[t.id]||6)+9}" class="selring" stroke-width="3"/>`;}}
+  if(drag?.type==='marquee'&&drag.p1){const [a,b]=[drag.p0,drag.p1];o+=`<rect class="marq" x="${Math.min(a[0],b[0])}" y="${Math.min(a[1],b[1])}" width="${Math.abs(a[0]-b[0])}" height="${Math.abs(a[1]-b[1])}"/>`;}
+  if(drag?.type==='connect'&&drag.to){
+    const ln=drag.cands?.[0]||activeLine,L=lineById(ln),sh=drag.from&&SHIFT[drag.from+'|'+ln],a=addv([drag.g0[0]*G,drag.g0[1]*G],sh||[0,0]),b=[drag.to[0]*G,drag.to[1]*G];
+    o+=`<path d="${roundPath(dedupe(octPts(a,b,S.cfg.route)),S.cfg.radius*G)}" stroke="${okColor(L?.color)}" stroke-width="${S.cfg.width}" class="preview"/>`;
+    if(!drag.from)o+=`<circle cx="${a[0]}" cy="${a[1]}" r="6" class="ghost"/>`;
+    if(!stAtG(...drag.to,.05))o+=`<circle cx="${b[0]}" cy="${b[1]}" r="6" class="ghost"/>`;
+  }else if(tool==='draw'&&hover&&!drag&&!bgMove&&!stAtG(...hover))o+=`<circle cx="${hover[0]*G}" cy="${hover[1]*G}" r="5.5" class="ghost"/>`;
+  if((drag&&['moveSel','connect'].includes(drag.type))||(!drag&&tool==='draw'&&hover))for(const q of GUIDES)o+=`<line class="guide" x1="${q[0].toFixed(1)}" y1="${q[1].toFixed(1)}" x2="${q[2].toFixed(1)}" y2="${q[3].toFixed(1)}" stroke-width="${(1.2/view.k).toFixed(2)}"/>`;
+  ov.innerHTML=o;
+}
+function renderLegend(){
+  const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id));
+  $('#legend').innerHTML=used.map(l=>`<span class="it">${badge(l)}${esc(l.name)}</span>`).join('')+(S.edges.some(e=>e.dir)?`<span class="it">${ONEWAY_ICON}일방향 운행</span>`:'')+ICONS.filter(i=>S.stations.some(s=>iconsOf(s).includes(i.k))).map(i=>`<span class="it"><svg viewBox="0 0 ${i.w} 14" width="${i.w}" height="14" aria-hidden="true"><use href="#ic-${i.k}"/></svg>${i.label}</span>`).join('');
+}
+function renderLines(){
+  const cnt={};S.edges.forEach(e=>cnt[e.line]=(cnt[e.line]||0)+1);
+  $('#lines').innerHTML=S.lines.map(l=>`<li><button class="lrow${l.id===activeLine?' on':''}" data-line="${esc(l.id)}" style="--c:${okColor(l.color)}">${badge(l)}<span class="ln">${esc(l.name)}</span><span class="lc">${cnt[l.id]?cnt[l.id]+'구간':''}</span></button></li>`).join('');
+  const names=new Set(S.lines.map(l=>l.name));
+  $('#preset').innerHTML=PRESETS.filter(p=>!names.has(p[0])).map(p=>`<option value="${esc(p[0])}">${esc(p[0])}</option>`).join('')+'<option value="__custom">새 노선 (직접 만들기)</option>';
+}
+function renderLineEdit(){
+  const L=lineById(activeLine);
+  $('#lineEdit').innerHTML=L?`<div class="edit-card"><div class="le-head">${badge(L)}<span>지금 그리는 노선</span></div>
+    <label>노선 이름<input id="leName" data-live value="${esc(L.name)}"></label>
+    <div class="row2"><label>표시 글자<input id="leShort" data-live maxlength="8" value="${esc(L.short)}"></label><label>색<input type="color" id="leColor" data-live value="${okColor(L.color)}"></label></div>
+    <button class="pbtn" id="leRound" style="width:100%;margin-bottom:6px" title="이 노선의 역을 원 위에 놓고 구간을 원호로 잇습니다">원형으로 만들기 (순환선)</button>
+    <button class="pbtn danger" id="leDel" style="width:100%">이 노선 삭제</button></div>`
+    :`<div class="edit-card"><p class="mute">노선이 없습니다. 아래에서 노선을 추가하면 그리기를 시작할 수 있습니다.</p></div>`;
+}
+function routeBtns(cur,attr,withFree){return `<div class="routes">${ROUTES.filter(r=>withFree||r.k!=='free').map(r=>`<button ${attr}="${r.k}" class="${cur===r.k?'on':''}" title="${r.label}">${r.icon}<span>${r.label}</span></button>`).join('')}</div>`}
+function loSeg(cur){return `<div class="seg loseg">${[['h','가로','가나'],['v','세로','가<br>나'],['ne','대각선 ↗','↗'],['se','대각선 ↘','↘']].map(([k,l])=>`<button data-lo="${k}" class="${cur===k?'on':''}">${l}</button>`).join('')}</div>`}
+function lpGrid(cur){return `<div class="lpgrid">${['NW','N','NE','W','auto','E','SW','S','SE'].map(d=>d==='auto'?`<button data-lp="auto" class="auto${cur==='auto'?' on':''}" title="자동 배치">자동</button>`:`<button data-lp="${d}" class="${cur===d?'on':''}" aria-label="${d}">${ARROW[d]}</button>`).join('')}</div>`}
+function renderProps(){
+  const P=$('#props'),one=single(),T=$('#propsTitle');
+  if(REVIEW){T.textContent='자동 보정 검토';P.innerHTML=reviewPanel();return}
+  T.textContent=one?.t==='st'?(sheetNew?`새 역${newTotal>1?` (${newIdx}/${newTotal})`:''}`:'역 정보'):one?.t==='edge'?'구간 설정':(SS.size||SE.size)?'선택한 항목':'노선도 설정';
+  if(one?.t==='st'){
+    const s=stById(one.id),ls=[...new Set(S.edges.filter(e=>e.a===s.id||e.b===s.id).map(e=>e.line))].map(lineById).filter(Boolean);
+    const ic=iconsOf(s);
+    P.innerHTML=`<h2>역</h2>
+      <div class="tabs" role="tablist"><button role="tab" data-tab="info" aria-selected="${propsTab==='info'}" class="${propsTab==='info'?'on':''}">기본 정보</button><button role="tab" data-tab="icon" aria-selected="${propsTab==='icon'}" class="${propsTab==='icon'?'on':''}">아이콘${ic.length?` <b>${ic.length}</b>`:''}</button></div>
+      ${propsTab==='info'?`
+      <div class="seg" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><button data-kind="stop" class="${s.kind!=='via'?'on':''}">정차역</button><button data-kind="via" class="${s.kind==='via'?'on':''}">경유지 (분기점)</button></div>
+      ${s.kind==='via'?'<p class="mute" style="margin:-4px 0 10px">열차가 서지 않고 지나가는 분기점입니다. 이름 없이 노선들을 가로지르는 분기 표시(화살표)만 그려지고, 노선은 나란히 이어집니다.</p>':''}
+      ${s.kind==='via'?`<label class="chk" style="margin:0 0 12px"><input type="checkbox" id="viaHide" ${s.viaHide?'checked':''}>분기점 표시 숨기기 (노선만 지나가게)</label>`:''}
+      <label>역 이름<input id="psName" data-live value="${esc(s.name)}" placeholder="예: 시청"></label>
+      <label>영문 이름<input id="psEn" data-live value="${esc(s.en)}" placeholder="예: City Hall"></label>
+      <div class="lab">이름 위치 · 지금 ${DIRS[s.lp]?'직접 지정':'자동'}</div>${lpGrid(DIRS[s.lp]?s.lp:'auto')}
+      <p class="mute">기본은 ‘자동’이라 선과 다른 이름을 피해 놓입니다. 마음에 안 들면 방향을 누르거나, 선택 도구로 이름을 잡고 끌어 옮기세요.</p>
+      <div class="lab">이름 방향</div>${loSeg(s.lo||'h')}
+      ${s.kind==='via'&&ls.length>1?`<div class="lab">지나가는 노선 차선 순서 · ${Array.isArray(s.dots)&&s.dots.length?'직접 지정':'자동 (교차하지 않게)'}</div>
+      <p class="mute" style="margin:0 0 6px">위에서부터 ${laneAxis(s)[0]>.5?'왼쪽 → 오른쪽':'위 → 아래'} 차선입니다. 순서를 바꾸면 이 분기점 앞뒤로 나란히 달리는 노선의 자리가 바뀝니다.</p>
+      <ol class="dotord">${(VIAORD[s.id]||[]).map((l,i,a)=>{const L=lineById(l);return L?`<li><span class="no">${i+1}</span>${badge(L)}<span class="nm">${esc(L.name)}</span><button data-dotmv="${i}" data-dir="-1" ${i?'':'disabled'} aria-label="앞으로">▲</button><button data-dotmv="${i}" data-dir="1" ${i<a.length-1?'':'disabled'} aria-label="뒤로">▼</button></li>`:''}).join('')}</ol>
+      ${Array.isArray(s.dots)&&s.dots.length?'<button class="pbtn" data-dotauto="1" style="width:100%;margin-top:6px">차선 순서 자동으로</button>':''}`:''}
+      ${s.kind!=='via'?`${ls.length>1?`<div class="lab">환승역 표시 방향</div><div class="seg"><button data-xo="auto" class="${!['h','v'].includes(s.xo)?'on':''}">자동</button><button data-xo="h" class="${s.xo==='h'?'on':''}">가로</button><button data-xo="v" class="${s.xo==='v'?'on':''}">세로</button></div>`:''}
+      ${ls.length>1?`<div class="lab">환승역 점 순서 · ${Array.isArray(s.dots)&&s.dots.length?'직접 지정':'자동 (선이 꼬이지 않게)'}</div>
+      <ol class="dotord">${(DOTS[s.id]||[]).map((l,i,a)=>{const L=lineById(l);return L?`<li><span class="no">${i+1}</span>${badge(L)}<span class="nm">${esc(L.name)}</span><button data-dotmv="${i}" data-dir="-1" ${i?'':'disabled'} aria-label="앞으로">▲</button><button data-dotmv="${i}" data-dir="1" ${i<a.length-1?'':'disabled'} aria-label="뒤로">▼</button></li>`:''}).join('')}</ol>
+      ${Array.isArray(s.dots)&&s.dots.length?'<button class="pbtn" data-dotauto="1" style="width:100%;margin-top:6px">점 순서 자동으로</button>':''}`:''}`:''}
+      <div class="lab">${ls.length>1?'환승역 · ':''}지나는 노선</div>
+      <div class="bdgs">${ls.length?ls.map(badge).join(''):'<span class="mute">아직 연결된 노선이 없습니다</span>'}</div>`
+      :`<p class="mute" style="margin-top:2px">누르면 역 이름 아래에 아이콘이 붙고, 한 번 더 누르면 빠집니다.</p>
+      <div class="icgrid">${ICONS.map(i=>`<button data-icon="${i.k}" class="${ic.includes(i.k)?'on':''}" aria-pressed="${ic.includes(i.k)}"><svg viewBox="0 0 ${i.w} 14" width="${i.w*1.7}" height="24" aria-hidden="true"><use href="#ic-${i.k}"/></svg><span>${i.label}</span></button>`).join('')}</div>`}
+      <div class="lab">역 삭제</div>
+      <p class="mute" style="margin:0 0 4px">‘역 삭제’는 이 역만 지우고 앞뒤 역을 다시 이어 줍니다. ‘연결 구간 모두 삭제’는 이 역에 닿은 선까지 지워서 노선이 끊깁니다. 잘못 지웠다면 실행 취소(↶)로 되돌릴 수 있습니다.</p>
+      <div class="acts" style="margin-top:6px"><button class="pbtn danger" data-del="keep">역 삭제 (노선은 이어 붙임)</button><button class="pbtn" data-del="all">역과 연결 구간 모두 삭제</button></div>`;
+  }else if(one?.t==='edge'){
+    const e=edgeById(one.id),A=stById(e.a),B=stById(e.b),an=A.name||'A역',bn=B.name||'B역';
+    P.innerHTML=`<h2>구간</h2>
+      <p style="margin:0 0 4px;font-weight:700">${esc(A.name||'이름 없는 역')} ↔ ${esc(B.name||'이름 없는 역')}</p>
+      <div class="lab">노선</div>
+      <div class="lpick">${S.lines.map(l=>`<button data-setline="${esc(l.id)}" class="${l.id===e.line?'on':''}" title="${esc(l.name)}">${badge(l)}</button>`).join('')}</div>
+      <div class="lab">선 모양</div>${routeBtns(e.route,'data-route',true)}
+      ${e.route==='arc'?`<p class="mute">${e.arc?'순환선 원 위의 호입니다.':'두 역 사이를 둥글게 휘어 잇습니다.'}</p><button class="pbtn" data-arcflip="1" style="width:100%">휘는 방향 바꾸기</button>`:''}
+      ${e.route==='free'?`<p class="mute">꺾는 점 ${e.wp.length}개. 자유 변형 도구(B)로 선을 끌면 점이 늘어나고, 점을 더블클릭하면 지워집니다.</p>`:'<p class="mute">‘자유’를 고르거나 자유 변형 도구(B)로 선을 끌면 마음대로 휠 수 있습니다.</p>'}
+      <div class="lab">운행 방향</div>
+      <div class="seg"><button data-dir="0" class="${!e.dir?'on':''}">양방향</button><button data-dir="1" class="${e.dir===1?'on':''}">→ ${esc(bn)} 방향</button><button data-dir="-1" class="${e.dir===-1?'on':''}">→ ${esc(an)} 방향</button></div>
+      <p class="mute">일방향으로 정하면 선 위에 흰 화살표가 그려집니다.</p>
+      <div class="acts"><button class="pbtn danger" data-del="keep">구간 삭제</button></div>`;
+  }else if(SS.size||SE.size){
+    const es=[...SE].map(edgeById),routes=new Set(es.map(e=>e.route)),lines=new Set(es.map(e=>e.line));
+    const lps=new Set([...SS].map(id=>stById(id).lp));const los=new Set([...SS].map(id=>stById(id).lo||'h'));
+    P.innerHTML=`<h2>여러 항목 선택</h2>
+      <p class="count">${SS.size?`역 ${SS.size}개`:''}${SS.size&&SE.size?' · ':''}${SE.size?`구간 ${SE.size}개`:''}</p>
+      <p class="mute">선택한 역 하나를 끌면 한꺼번에 옮겨지고, 화살표 키로도 움직일 수 있습니다.</p>
+      ${SS.size?`<div class="lab">이름 위치 (모두)</div>${lpGrid(lps.size===1?[...lps][0]:'')}<div class="lab">이름 방향 (모두)</div>${loSeg(los.size===1?[...los][0]:'')}`:''}
+      ${SE.size?`<div class="lab">노선 바꾸기 (모두)</div><div class="lpick">${S.lines.map(l=>`<button data-setline="${esc(l.id)}" class="${lines.size===1&&lines.has(l.id)?'on':''}" title="${esc(l.name)}">${badge(l)}</button>`).join('')}</div>
+        <div class="lab">선 모양 (모두)</div>${routeBtns(routes.size===1?[...routes][0]:'','data-route',false)}
+        ${es.some(e=>e.dir)?'<div class="acts" style="margin-top:8px"><button class="pbtn" data-dir="0">일방향 표시 모두 해제</button></div>':''}`:''}
+      <div class="acts"><button class="pbtn danger" data-del="keep">선택 삭제${SS.size?' (노선은 이어 붙임)':''}</button>${SS.size?'<button class="pbtn" data-del="all">선택한 역과 연결 구간 모두 삭제</button>':''}<button class="pbtn" id="selNone">선택 해제 (Esc)</button></div>`;
+  }else{
+    P.innerHTML=`<h2>노선도 설정</h2>
+      <label>선 굵기 <input type="range" id="cfW" data-live min="3" max="14" step="1" value="${S.cfg.width}"></label>
+      <label>모서리 둥글기 <input type="range" id="cfR" data-live min="0" max="3" step="0.1" value="${S.cfg.radius}"></label>
+      <div class="lab">새로 잇는 구간의 기본 모양</div>${routeBtns(S.cfg.route,'data-defroute',false)}
+      <label class="chk"><input type="checkbox" id="cfGrid" ${S.cfg.grid?'checked':''}>격자 보이기</label>
+      <button class="pbtn" data-allauto="1" style="width:100%">모든 역 이름 위치를 자동으로</button>
+      <div class="lab">사용법</div>
+      <ul class="help">
+        <li><b>그리기(D)</b> 빈 칸을 클릭하면 역이 생깁니다. 빈 칸에서 끌면 지금 고른 노선이, 역에서 끌면 그 역의 노선이 이어집니다. 환승역에서는 끄는 방향으로 노선을 짐작해 먼저 그리고, 뜨는 버튼에서 다른 노선으로 바꿀 수 있습니다.</li>
+        <li><b>선 끌기</b> 선택 도구로 노선을 잡아 다른 역 위에 놓으면, 그 노선이 그 역을 지나가도록 바뀝니다.</li>
+        <li><b>선택(V)</b> 빈 곳을 끌어 네모 범위 안의 역·구간을 한꺼번에 고르고, Delete로 지우거나 함께 옮깁니다. Shift+클릭으로 더하거나 뺍니다. Ctrl+A는 전체 선택입니다.</li>
+        <li><b>더블클릭</b> 역이나 이름을 더블클릭해 이름을 바로 고칩니다.</li>
+        <li><b>자유 변형(B)</b> 선을 잡고 끌면 원하는 곳으로 휘어집니다.</li>
+        <li><b>일방향</b> 구간을 선택한 뒤 ‘운행 방향’에서 정합니다.</li>
+        <li><b>배경</b> 위쪽 ‘배경’ 메뉴에서 이미지를 깔고 투명도·크기·위치를 맞춥니다.</li>
+        <li><b>화면</b> 휠은 위아래, Shift+휠이나 가로 휠은 좌우로 움직이고, Ctrl+휠(휴대폰은 두 손가락)로 확대·축소합니다. 손 도구(H)·Space·오른쪽 버튼으로 끌어도 움직입니다.</li>
+        <li><b>휴대폰</b> 두 번 탭 = 이름 고치기, ‘추가 선택’ 버튼 = Shift, 위쪽 검은 막대에서 바로 삭제합니다.</li>
+      </ul>
+      <p class="mute" style="margin-top:14px">처음 화면은 예시 노선도입니다. ‘새로 만들기’로 비울 수 있습니다. 작업 내용은 이 브라우저에 자동 저장됩니다.</p>`;
+  }
+}
+function renderBgPop(){
+  const P=$('#bgPop'),b=S.bg;
+  const file='<input type="file" id="bgFile" accept="image/*" hidden>';
+  if(!b||!BGSRC){P.innerHTML=`<b>배경 이미지</b><p class="mute">지도나 사진을 깔고 그 위에 노선을 따라 그릴 수 있습니다.</p><label class="pbtn" style="display:inline-flex;align-items:center;justify-content:center;color:var(--ink);font-size:14px;margin:4px 0 0">이미지 넣기${file}</label>`;return}
+  P.innerHTML=`<b>배경 이미지</b>
+    <label class="chk" style="margin:6px 0"><input type="checkbox" id="bgShow" ${b.show?'checked':''}>보이기</label>
+    <label>투명도 <input type="range" id="bgOp" data-live min="0.05" max="1" step="0.05" value="${b.opacity}"></label>
+    <label>크기 ${Math.round(b.scale*100)}% <input type="range" id="bgSc" data-live min="0.1" max="4" step="0.05" value="${b.scale}"></label>
+    <button class="pbtn${bgMove?' on':''}" id="bgMoveBtn">${bgMove?'배경 옮기기 끝내기':'배경 위치 옮기기'}</button>
+    <label class="chk" style="margin:8px 0 2px"><input type="checkbox" id="bgExp" ${b.exp?'checked':''}>PNG·SVG로 내보낼 때 함께 넣기</label>
+    <div class="row"><label class="pbtn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:14px;margin:0">이미지 바꾸기${file}</label><button class="pbtn danger" id="bgDel">배경 삭제</button></div>`;
+}
+function renderTools(){
+  document.querySelectorAll('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===tool));
+  svg.setAttribute('class','t-'+tool+(bgMove?' bgmove':'')+(COARSE?' coarse':''));
+  const h=$('#hint');h.textContent=bgMove?HINTS.bg:(COARSE?HINTS_T:HINTS)[tool];h.classList.toggle('warn',bgMove);h.hidden=hintClosed&&!bgMove;h.title=bgMove?'눌러서 배경 옮기기 끝내기':'눌러서 닫기';
+  $('#addSelWrap').hidden=tool!=='select';const sb=$('#snapBtn');sb.classList.toggle('on',!!S.cfg.snap);sb.setAttribute('aria-pressed',!!S.cfg.snap);const as=$('#addSel');as.classList.toggle('on',addMode);as.setAttribute('aria-pressed',addMode);
+  $('#bgBtn').classList.toggle('on',bgMove);renderSketchBar();renderReviewBar();$('#fixBtn').classList.toggle('on',!!REVIEW);
+  $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;
+}
+function renderSelbar(){
+  const bar=$('#selbar'),n=REVIEW?0:SS.size+SE.size;stage.classList.toggle('has-sel',!!n);
+  if(!n){bar.hidden=true;return}
+  const one=single();bar.hidden=false;
+  bar.innerHTML=`<span>${SS.size?`역 ${SS.size}`:''}${SS.size&&SE.size?' · ':''}${SE.size?`구간 ${SE.size}`:''}</span>${one?.t==='st'?(MOBILE?'<button data-sb="info">정보</button>':'<button data-sb="name">이름</button>'):(MOBILE?'<button data-sb="props">설정</button>':'')}<button data-sb="del" class="d">삭제</button><button data-sb="none" aria-label="선택 해제">✕</button>`;
+}
+function renderLineChip(){const L=lineById(activeLine);$('#lineChip').innerHTML=L?`${badge(L)}<span class="ln">${esc(L.name)}</span><span aria-hidden="true">▾</span>`:'<span class="ln">노선 추가</span><span aria-hidden="true">▾</span>';}
+function renderAll(){render();renderLines();renderLineEdit();renderProps();renderTools();renderSelbar();renderLineChip();if(!$('#bgPop').contains(document.activeElement))renderBgPop();}
+
+/* ---------- view ---------- */
+function setVB(){
+  const r=svg.getBoundingClientRect(),w=r.width/view.k,h=r.height/view.k;
+  svg.setAttribute('viewBox',`${view.x} ${view.y} ${w} ${h}`);
+  for(const id of ['gridMajor','gridMinor']){const el=document.getElementById(id);el.setAttribute('x',view.x);el.setAttribute('y',view.y);el.setAttribute('width',w);el.setAttribute('height',h);}
+  $('#zLbl').textContent=Math.round(view.k*100)+'%';
+  if(editing)placeEditor();
+}
+function zoomAt(k2,cx,cy){
+  const r=svg.getBoundingClientRect();k2=Math.min(4,Math.max(.2,k2));
+  const wx=view.x+(cx-r.left)/view.k,wy=view.y+(cy-r.top)/view.k;
+  view.k=k2;view.x=wx-(cx-r.left)/k2;view.y=wy-(cy-r.top)/k2;setVB();renderOverlay();
+}
+function fit(){
+  const r=svg.getBoundingClientRect();let bb=null;try{bb=$('#content').getBBox()}catch(e){}
+  if(!bb||!S.stations.length){view={x:-r.width/2+G*10,y:-r.height/2+G*8,k:1};setVB();return}
+  const pad=70,k=Math.min(2,Math.max(.2,Math.min(r.width/(bb.width+pad*2),r.height/(bb.height+pad*2))));
+  view.k=k;view.x=bb.x+bb.width/2-r.width/k/2;view.y=bb.y+bb.height/2-r.height/k/2;setVB();renderOverlay();
+}
+const evPt=e=>{const r=svg.getBoundingClientRect();return [view.x+(e.clientX-r.left)/view.k,view.y+(e.clientY-r.top)/view.k]};
+
+/* ---------- edits ---------- */
+function ensureStation(g,splitEdge){
+  const ex=stAtG(g[0],g[1]);if(ex)return ex.id;
+  const id=uid();S.stations.push({id,name:'',en:'',x:g[0],y:g[1],lp:'auto',xo:'auto',icons:[]});
+  const e=splitEdge&&edgeById(splitEdge);
+  if(e){const keep=e.route==='free'?S.cfg.route:e.route;S.edges.push({id:uid(),a:id,b:e.b,line:e.line,route:keep,wp:[],dir:e.dir});e.b=id;e.route=keep;e.wp=[];}
+  return id;
+}
+const hasEdge=(a,b,line,skip)=>S.edges.some(x=>x.id!==skip&&x.line===line&&((x.a===a&&x.b===b)||(x.a===b&&x.b===a)));
+function deleteStation(id,keepLines){
+  if(keepLines){
+    const at=S.edges.filter(e=>e.a===id||e.b===id),byLine={};
+    at.forEach(e=>(byLine[e.line]||=[]).push(e));
+    for(const line in byLine){const es=byLine[line];if(es.length!==2)continue;
+      const o=es.map(e=>e.a===id?e.b:e.a);
+      if(o[0]!==o[1]&&!hasEdge(o[0],o[1],line))S.edges.push({id:uid(),a:o[0],b:o[1],line,route:S.cfg.route,wp:[],dir:0});}
+  }
+  S.edges=S.edges.filter(e=>e.a!==id&&e.b!==id);S.stations=S.stations.filter(s=>s.id!==id);
+}
+function deleteSel(keep=true){
+  if(!SS.size&&!SE.size)return;
+  act(()=>{const es=[...SE];for(const id of SS)deleteStation(id,keep);S.edges=S.edges.filter(e=>!es.includes(e.id));clearSel();});
+}
+function moveSet(ids,dx,dy,orig,origWp){
+  // move several stations by a grid delta; refuse if any target cell holds an unselected station
+  const set=new Set(ids);
+  for(const id of ids){const o=orig[id],hit=S.stations.find(x=>!set.has(x.id)&&Math.hypot(x.x-o[0]-dx,x.y-o[1]-dy)<.3);if(hit)return false}
+  for(const id of ids){const s=stById(id);s.x=r3(orig[id][0]+dx);s.y=r3(orig[id][1]+dy);}
+  for(const eid in origWp){const e=edgeById(eid);e.wp=origWp[eid].map(q=>[q[0]+dx,q[1]+dy]);}
+  return true;
+}
+function snapshotSel(){
+  const ids=[...SS],orig={},origWp={};
+  ids.forEach(id=>{const s=stById(id);orig[id]=[s.x,s.y]});
+  S.edges.forEach(e=>{if(SS.has(e.a)&&SS.has(e.b)&&e.wp.length)origWp[e.id]=e.wp.map(q=>[...q])});
+  return {ids,orig,origWp};
+}
+function setBgMove(on){bgMove=on;renderTools();renderOverlay();renderBgPop();}
+
+/* ---------- name editor ---------- */
+function placeEditor(){
+  const s=stById(editing);if(!s){nameEd.hidden=true;editing=null;return}
+  const r=svg.getBoundingClientRect(),sr=stage.getBoundingClientRect();
+  nameEd.style.left=(r.left-sr.left+(s.x*G-view.x)*view.k)+'px';
+  nameEd.style.top=(r.top-sr.top+(s.y*G-view.y)*view.k+(RAD[s.id]||6)*view.k+8)+'px';
+}
+let enterPending=false,sawDown=false;
+function startEdit(s){
+  editing=s.id;selectOnly('st',s.id);renderAll();
+  sawDown=false;enterPending=false;nameEd.value=s.name;nameEd.hidden=false;placeEditor();nameEd.focus();nameEd.select();
+}
+function endEdit(commit){
+  if(!editing)return;const id=editing;editing=null;nameEd.hidden=true;
+  if(commit){const v=nameEd.value.trim();act(()=>{const s=stById(id);if(s)s.name=v;});}
+}
+nameEd.addEventListener('keydown',e=>{
+  e.stopPropagation();sawDown=true;
+  if(e.key==='Enter'){e.preventDefault();if(e.isComposing){enterPending=true;return}endEdit(true);}
+  else if(e.key==='Escape'){e.preventDefault();endEdit(false);}
+});
+nameEd.addEventListener('compositionend',()=>{if(enterPending){enterPending=false;setTimeout(()=>endEdit(true),0);}});
+nameEd.addEventListener('keyup',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing&&editing&&sawDown)endEdit(true);});
+nameEd.addEventListener('blur',()=>endEdit(true));
+
+/* ---------- pointer ---------- */
+function hitWp(p){const tol=(COARSE?20:10)/view.k;for(const e of S.edges){if(e.route!=='free')continue;for(let i=0;i<e.wp.length;i++)if(Math.hypot(e.wp[i][0]*G-p[0],e.wp[i][1]*G-p[1])<tol)return {e,i};}return null}
+let lastDown=null;
+function handleDbl(p,t){
+  const w=hitWp(p);
+  if(w){act(()=>{w.e.wp.splice(w.i,1);if(!w.e.wp.length)w.e.route=S.cfg.route;});return true}
+  const st=['st','lbl','dot'].includes(t?.dataset.k)?stById(t.dataset.id):null,s=st||stAtG(p[0]/G,p[1]/G,.5);
+  if(s){MOBILE?openStationSheet(s.id,false):startEdit(s);return true}
+  return false;
+}
+function marqueeApply(d){
+  const [a,b]=[d.p0,d.p1],x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);
+  const inside=s=>s.x*G>=x0&&s.x*G<=x1&&s.y*G>=y0&&s.y*G<=y1;
+  const st=new Set(S.stations.filter(inside).map(s=>s.id));
+  SS=new Set([...d.baseS,...st]);
+  SE=new Set([...d.baseE,...S.edges.filter(e=>st.has(e.a)&&st.has(e.b)).map(e=>e.id)]);
+}
+function closeMenus(){document.querySelectorAll('details.menu[open]').forEach(d=>d.open=false);}
+svg.addEventListener('contextmenu',e=>e.preventDefault());
+function startPinch(a,b){
+  if(drag&&drag.pre&&JSON.stringify(S)!==drag.pre){S=JSON.parse(drag.pre);fixRefs();}
+  if(drag?.type==='marquee'){SS=new Set(drag.baseS);SE=new Set(drag.baseE);}
+  const r=svg.getBoundingClientRect(),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  drag={type:'pinch',d0:Math.hypot(a[0]-b[0],a[1]-b[1])||1,k0:view.k,wx:view.x+(m[0]-r.left)/view.k,wy:view.y+(m[1]-r.top)/view.k};
+  hover=null;lastDown=null;svg.classList.remove('panning');renderAll();
+}
+svg.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'&&!COARSE){COARSE=true;renderTools();render();}
+  e.preventDefault();
+  if(menuJustClosed){menuJustClosed=false;return} // a tap that only closes a menu does nothing on the map
+  const dismiss=!!(chooserState&&e.isPrimary);if(dismiss){hideChooser();lastDown=null;}
+  if(e.isPrimary){try{svg.setPointerCapture(e.pointerId)}catch(err){}}
+  if(e.pointerType==='touch'){
+    if(!e.isPrimary||touchCount>1)return;
+    if(drag?.type==='pinch'||drag?.type==='dead')drag=null;
+  }
+  onDown(e);
+  if(drag&&drag.pid===undefined)drag.pid=e.pointerId;
+  // a plain tap that closes the colour picker does nothing else; a real drag goes ahead as usual
+  if(drag&&dismiss){drag.dismiss=true;drag.dsx=e.clientX;drag.dsy=e.clientY;}
+});
+function onDown(e){
+  if(REVIEW){const p0=evPt(e),t0=e.target.closest('[data-k]'),k0=t0?.dataset.k,i=reviewItemAt(k0==='edge'?'edge':'st',t0?.dataset.id);
+    if(i>=0){toggleItem(i);return}drag={type:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.classList.add('panning');return}
+  if(editing)endEdit(true);
+  closeMenus();
+  const p=evPt(e),g=placePt(p,e),t=e.target.closest('[data-k]'),kk=t?.dataset.k,k=(kk==='lbl'&&tool!=='select')||(kk==='dot'&&tool!=='draw')?'st':kk,id=t?.dataset.id,pre=JSON.stringify(S);
+  const pan=()=>{drag={type:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.classList.add('panning');};
+  if(e.button===1||e.button===2||spaceDown||tool==='pan'){pan();return}
+  if(e.button!==0)return;
+  const sh=e.shiftKey||(addMode&&tool==='select');
+  if(bgMove&&S.bg){drag={type:'bg',p0:p,ox:S.bg.x,oy:S.bg.y,pre};return}
+  const now=performance.now(),dbl=lastDown&&now-lastDown.t<400&&Math.hypot(e.clientX-lastDown.x,e.clientY-lastDown.y)<10;
+  lastDown=dbl?null:{t:now,x:e.clientX,y:e.clientY};
+  if(dbl&&tool!=='sketch'&&handleDbl(p,t))return;
+  if(k==='wp'){selectOnly('edge',id);drag={type:'wp',id,i:+t.dataset.i,pre};renderAll();return}
+  if(tool==='select'){
+    if(k==='lbl'){if(sh)SS.add(id);else if(!SS.has(id))selectOnly('st',id);drag={type:'label',id,pre,sx:e.clientX,sy:e.clientY,moved:false};renderAll();return}
+    if(k==='st'){
+      if(sh){SS.has(id)?SS.delete(id):SS.add(id);renderAll();if(!SS.has(id))return;}
+      else if(!SS.has(id))selectOnly('st',id);
+      drag={type:'moveSel',p0:p,snap:snapshotSel(),pre,collapse:!sh&&SS.size+SE.size>1?id:null,moved:false,tapId:id,tapShift:sh};renderAll();return;
+    }
+    if(k==='edge'){drag={type:'edgeDown',id,p0:p,sx:e.clientX,sy:e.clientY,shift:sh};return}
+    drag={type:'marquee',p0:p,p1:null,baseS:sh?[...SS]:[],baseE:sh?[...SE]:[]};
+    if(!sh){clearSel();renderAll();}
+    return;
+  }
+  if(tool==='bend'){
+    if(k==='st'){if(!SS.has(id))selectOnly('st',id);drag={type:'moveSel',p0:p,snap:snapshotSel(),pre,tapId:id};renderAll();return}
+    if(k==='edge'){selectOnly('edge',id);drag={type:'bendStart',id,sx:e.clientX,sy:e.clientY,pre};renderAll();return}
+    clearSel();renderAll();pan();return;
+  }
+  if(tool==='sketch'){drag={type:'sketch',pts:[p],line:activeLine};renderSketch();return}
+  // draw
+  if(!activeLine&&k!=='st')toast('왼쪽에서 노선을 먼저 추가해 주세요');
+  if(k==='st'||k==='dot'){const s=stById(id);drag={type:'connect',from:id,line:k==='dot'?t.dataset.line:null,g0:[s.x,s.y],to:null,pre};return}
+  const ge=k==='edge'&&!snapOn(e)?projectOnEdge(edgeById(id),p):g; // a new middle station sits exactly on the line
+  drag={type:'connect',from:null,g0:ge,onEdge:k==='edge'?id:null,to:null,pre};renderOverlay();
+}
+window.addEventListener('pointermove',e=>{
+  if(drag?.type==='pinch'||drag?.type==='dead')return;
+  if(drag&&drag.pid!==undefined&&e.pointerId!==drag.pid)return;
+  if(drag&&lastDown&&Math.hypot(e.clientX-lastDown.x,e.clientY-lastDown.y)>8)lastDown=null;
+  if(drag?.dismiss&&Math.hypot(e.clientX-drag.dsx,e.clientY-drag.dsy)>6)drag.dismiss=false; // a press that turned into a drag is not half of a double-click
+  if(!drag){
+    if(tool==='draw'&&svg.contains(e.target)&&!bgMove){const g=placePt(evPt(e),e);if(!hover||g[0]!==hover[0]||g[1]!==hover[1]){hover=g;renderOverlay();}}
+    else if(hover){hover=null;GUIDES=[];renderOverlay();}
+    return;
+  }
+  const p=evPt(e);
+  switch(drag.type){
+    case 'pan':view.x=drag.vx-(e.clientX-drag.sx)/view.k;view.y=drag.vy-(e.clientY-drag.sy)/view.k;setVB();break;
+    case 'bg':S.bg.x=drag.ox+p[0]-drag.p0[0];S.bg.y=drag.oy+p[1]-drag.p0[1];renderBg();renderOverlay();break;
+    case 'moveSel':{
+      if(!drag.moved&&Math.hypot(p[0]-drag.p0[0],p[1]-drag.p0[1])*view.k<4)break;
+      // the station under the finger follows the pointer (with guides); the rest of the selection keeps its spacing
+      const sn=drag.snap,lead=sn.orig[drag.tapId]?drag.tapId:sn.ids[0],o=sn.orig[lead],ids=new Set(sn.ids);
+      const want=[o[0]*G+p[0]-drag.p0[0],o[1]*G+p[1]-drag.p0[1]];
+      const diag=[...new Set(sn.ids.flatMap(id=>neighbours(id).map(String)))].map(v=>v.split(',').map(Number)).filter(q=>!sn.ids.some(id=>sn.orig[id][0]===q[0]&&sn.orig[id][1]===q[1]));
+      const g=placePt(want,e,{exclude:ids,diag}),dx=r3(g[0]-o[0]),dy=r3(g[1]-o[1]);
+      if(dx!==drag.dx||dy!==drag.dy){if(moveSet(sn.ids,dx,dy,sn.orig,sn.origWp)){drag.dx=dx;drag.dy=dy;drag.moved=true;render();}}else renderOverlay();
+      break}
+    case 'edgeDown':if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>4){const sh=drag.shift;
+      if(sh){drag={type:'marquee',p0:drag.p0,p1:p,baseS:[...SS],baseE:[...SE]};marqueeApply(drag);render();}
+      else{selectOnly('edge',drag.id);drag={type:'reroute',id:drag.id,p,target:null};renderAll();}}break;
+    case 'reroute':{drag.p=p;const ed=edgeById(drag.id),over=document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.dataset&&['st','lbl','dot'].includes(el.dataset.k)),sid=over?.dataset.id;
+      drag.target=sid&&ed&&sid!==ed.a&&sid!==ed.b?sid:null;renderOverlay();break}
+    case 'marquee':drag.p1=p;marqueeApply(drag);render();break;
+    case 'bendStart':if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>3){const ed=edgeById(drag.id);toFree(ed);const i=insertIdx(ed,p);ed.wp.splice(i,0,[p[0]/G,p[1]/G]);drag={type:'wp',id:drag.id,i,pre:drag.pre};render();}break;
+    case 'wp':{const ed=edgeById(drag.id);if(ed){ed.wp[drag.i]=e.shiftKey?[Math.round(p[0]/G*2)/2,Math.round(p[1]/G*2)/2]:[p[0]/G,p[1]/G];render();}break}
+    case 'connect':{
+      // land on an existing station when the pointer is over it, otherwise place freely (with guides)
+      const over=document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.dataset&&['st','dot','lbl'].includes(el.dataset.k)),os=over&&stById(over.dataset.id);
+      let g;if(os&&os.id!==drag.from){g=[os.x,os.y];GUIDES=[];}else g=placePt(p,e,{diag:[drag.g0]});
+      const same=Math.hypot(g[0]-drag.g0[0],g[1]-drag.g0[1])*G*view.k<6,to=same?null:g;
+      if(String(to)!==String(drag.to)){drag.to=to;drag.cands=to?lineOptions(drag):null;}renderOverlay();break}
+    case 'sketch':{const q=drag.pts[drag.pts.length-1];if(Math.hypot(p[0]-q[0],p[1]-q[1])*view.k>=2){drag.pts.push(p);renderSketch();}break}
+    case 'label':{if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)break;drag.moved=true;const st=stById(drag.id),dx=p[0]-st.x*G,dy=p[1]-st.y*G;if(Math.hypot(dx,dy)<4)break;
+      const dir=['E','SE','S','SW','W','NW','N','NE'][((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8];if(st.lp!==dir){st.lp=dir;render();}break}
+  }
+});
+function onUp(e){
+  if(drag?.type==='pinch'||drag?.type==='dead')return;
+  if(!drag||(drag.pid!==undefined&&e.pointerId!==drag.pid))return;
+  const d=drag;drag=null;GUIDES=[];svg.classList.remove('panning');
+  if(d.dismiss){if(d.pre&&JSON.stringify(S)!==d.pre){S=JSON.parse(d.pre);fixRefs();}renderAll();return}
+  const before=new Set(S.stations.map(s=>s.id));
+  if(d.type==='sketch'){if(d.pts.length)sketch.push({pts:d.pts,line:d.line});renderSketch();renderSketchBar();return}
+  if(d.type==='connect'){
+    if(!d.to){
+      if(d.from)selectOnly('st',d.from);
+      else selectOnly('st',ensureStation(d.g0,d.onEdge));
+    }else{
+      const cands=lineOptions(d);
+      if(!cands.length)toast('왼쪽에서 노선을 먼저 추가해 주세요');
+      else{
+        const under=document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.dataset?.k==='edge');
+        const ue=under&&edgeById(under.dataset.id),tgt=ue&&!snapOn(e)&&!stAtG(...d.to)?projectOnEdge(ue,[d.to[0]*G,d.to[1]*G]):d.to;
+        const a=d.from||ensureStation(d.g0,d.onEdge),b=ensureStation(tgt,under?.dataset.id);
+        const used=a!==b?cands.find(l=>!hasEdge(a,b,l)):null;
+        if(used){const ne={id:uid(),a,b,line:used,route:S.cfg.route,wp:[],dir:0};S.edges.push(ne);activeLine=used;const own=d.from?(DOTS[d.from]||[]):[];if(own.length>1&&own.includes(used))chooserNext={edge:ne.id,cands:own,at:d.from};}
+        selectOnly('st',b);
+      }
+    }
+  }
+  if(d.type==='moveSel'&&!d.moved&&d.collapse)selectOnly('st',d.collapse);
+  if(d.type==='edgeDown'){if(d.shift)SE.has(d.id)?SE.delete(d.id):SE.add(d.id);else selectOnly('edge',d.id);}
+  if(d.type==='reroute'){
+    const ed=edgeById(d.id),t=d.target&&stById(d.target);
+    if(ed&&t){const route=['free','arc'].includes(ed.route)?S.cfg.route:ed.route;let made=0;
+      act(()=>{S.edges=S.edges.filter(x=>x.id!==ed.id);
+        for(const [a,b] of [[ed.a,t.id],[t.id,ed.b]])if(!hasEdge(a,b,ed.line)){S.edges.push({id:uid(),a,b,line:ed.line,route,wp:[],dir:ed.dir||0,arc:null,arcFlip:false});made++;}
+        selectOnly('st',t.id);});
+      const ln=lineById(ed.line)?.name||'노선',sn=t.name||'그 역';toast(`${ln}${josa(ln,'이','가')} ${sn}${josa(sn,'을','를')} 지나가도록 바꿨습니다`);}
+    else toast('선을 끌어다 역 위에 놓으면 그 역을 지나가게 됩니다');
+  }
+  if(d.pre&&JSON.stringify(S)!==d.pre){pushUndo(d.pre);save();}
+  if(d.type!=='pan')renderAll();
+  if(chooserNext){showChooser(chooserNext);chooserNext=null;}
+  if(MOBILE){
+    const created=S.stations.filter(s=>!before.has(s.id)).map(s=>s.id);
+    if(created.length){newQueue=created;newIdx=0;newTotal=created.length;openNextNew();}
+    else if(d.type==='connect'&&!d.to&&d.from)openStationSheet(d.from,false);
+    else if(d.type==='moveSel'&&!d.moved&&!d.tapShift&&d.tapId)openStationSheet(d.tapId,false);
+    else if(d.type==='label'&&!d.moved)openStationSheet(d.id,false);
+    else if(d.type==='edgeDown'&&!d.shift)openSheet('right');
+  }
+}
+function lineOptions(d){
+  // which line a drag should draw: a drag that starts on a station keeps that station's line;
+  // at a transfer station, the line whose open end points the way the drag is going comes first
+  let c=[];
+  if(d.from){
+    const s=stById(d.from),es=S.edges.filter(e=>e.a===s.id||e.b===s.id),ls=[...new Set(es.map(e=>e.line))];
+    if(d.to&&ls.length>1){const vx=d.to[0]-s.x,vy=d.to[1]-s.y,vl=Math.hypot(vx,vy)||1,v=[vx/vl,vy/vl],sc={};
+      for(const l of ls){const le=es.filter(e=>e.line===l);let best=-2;for(const e of le){const u=leaveDir(e,s.id);best=Math.max(best,-(u[0]*v[0]+u[1]*v[1]));}sc[l]=best-(le.length>=2?.8:0)+(l===activeLine?.05:0);}
+      ls.sort((a,b)=>sc[b]-sc[a]);}
+    c=ls;if(d.line&&ls.includes(d.line))c=[d.line,...ls.filter(l=>l!==d.line)];
+  }else if(d.onEdge){const e=edgeById(d.onEdge);if(e)c=[e.line];}
+  if(activeLine&&!c.includes(activeLine))c.push(activeLine);
+  return c.filter(lineById);
+}
+let chooserNext=null,chooserState=null;
+function showChooser(c){
+  const box=$('#chooser'),ed=edgeById(c.edge);if(!ed){hideChooser();return}
+  chooserState=c;
+  box.innerHTML=c.cands.map(l=>{const L=lineById(l);return L?`<button data-ch="${esc(l)}" class="${l===ed.line?'on':''}" style="--c:${okColor(L.color)}" aria-label="${esc(L.name)}로 바꾸기" title="${esc(L.name)}"></button>`:''}).join('');
+  box.hidden=false;
+  if(MOBILE){box.style.transform='translateX(-50%)';box.style.left='50%';box.style.top='12px';return}
+  const st=stById(c.at),r=svg.getBoundingClientRect(),sr=stage.getBoundingClientRect(),bw=box.offsetWidth;
+  let x=r.left-sr.left+(st.x*G-view.x)*view.k-bw/2,y=r.top-sr.top+(st.y*G-view.y)*view.k-(EXT[st.id]?.[1]||8)*view.k-58;
+  box.style.transform='none';x=Math.min(Math.max(8,x),sr.width-bw-8);if(y<8)y=r.top-sr.top+(st.y*G-view.y)*view.k+(EXT[st.id]?.[1]||8)*view.k+14;
+  box.style.left=x+'px';box.style.top=y+'px';
+}
+function hideChooser(){$('#chooser').hidden=true;chooserState=null;}
+function openSheet(which){
+  if(!MOBILE)return;
+  document.querySelectorAll('aside.open').forEach(a=>a.classList.remove('open'));
+  if(which==='right')renderProps();
+  $('#'+which).classList.add('open');$('#'+which).scrollTop=0;$('#backdrop').hidden=false;sheetOpenedAt=performance.now();
+}
+function closeSheets(){
+  const open=document.querySelectorAll('aside.open');if(!open.length)return;
+  if(document.activeElement&&document.activeElement.closest?.('aside'))document.activeElement.blur();
+  open.forEach(a=>a.classList.remove('open'));$('#backdrop').hidden=true;sheetNew=false;
+  if(newQueue.length)setTimeout(openNextNew,260);else renderProps();
+}
+function openStationSheet(id,isNew){
+  if(!stById(id))return;
+  selectOnly('st',id);sheetNew=isNew;if(isNew)propsTab='info';renderAll();openSheet('right');
+  if(isNew)setTimeout(()=>{const i=$('#psName');i&&i.focus()},80);
+}
+function openNextNew(){
+  while(newQueue.length){const id=newQueue.shift();newIdx++;if(stById(id)){openStationSheet(id,true);return}}
+}
+window.addEventListener('pointerup',onUp);
+/* two-finger zoom and pan, driven by touch events. Each touch keeps reporting to the element it started on,
+   even after a re-render removes that element, so the move/end listeners are bound to that element itself. */
+const tpt=t=>[t.clientX,t.clientY],bound=new WeakSet();
+function pinchMove(e){
+  touchCount=e.touches.length;
+  if(e.cancelable)e.preventDefault();
+  if(drag?.type!=='pinch'||e.touches.length<2)return;
+  const a=tpt(e.touches[0]),b=tpt(e.touches[1]),r=svg.getBoundingClientRect(),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  view.k=Math.min(4,Math.max(.2,drag.k0*Math.hypot(a[0]-b[0],a[1]-b[1])/drag.d0));
+  view.x=drag.wx-(m[0]-r.left)/view.k;view.y=drag.wy-(m[1]-r.top)/view.k;setVB();renderOverlay();
+}
+function pinchEnd(e){
+  touchCount=e.touches.length;
+  if(drag?.type==='pinch'||drag?.type==='dead'){
+    if(e.touches.length>=2)startPinch(tpt(e.touches[0]),tpt(e.touches[1]));
+    else drag=e.touches.length?{type:'dead'}:null;
+  }
+}
+svg.addEventListener('touchstart',e=>{
+  touchCount=e.touches.length;
+  for(const t of e.changedTouches){const el=t.target;if(el&&!bound.has(el)){bound.add(el);el.addEventListener('touchmove',pinchMove,{passive:false});el.addEventListener('touchend',pinchEnd);el.addEventListener('touchcancel',pinchEnd);}}
+  if(e.touches.length>=2){if(e.cancelable)e.preventDefault();startPinch(tpt(e.touches[0]),tpt(e.touches[1]));}
+},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+window.addEventListener('pointercancel',onUp);
+svg.addEventListener('pointerleave',()=>{if(hover&&!drag){hover=null;renderOverlay();}});
+svg.addEventListener('wheel',e=>{
+  // like a web page: wheel scrolls up/down, Shift+wheel or a side wheel scrolls left/right, Ctrl+wheel (or a trackpad pinch) zooms
+  e.preventDefault();
+  const unit=e.deltaMode===1?16:e.deltaMode===2?svg.clientHeight:1;let dx=e.deltaX*unit,dy=e.deltaY*unit;
+  if(e.ctrlKey){const d=Math.abs(dy)>=Math.abs(dx)?dy:dx;zoomAt(view.k*Math.exp(-d*(Math.abs(d)<40?.01:.002)),e.clientX,e.clientY);return}
+  if(e.shiftKey&&!dx){dx=dy;dy=0;}
+  view.x+=dx/view.k;view.y+=dy/view.k;setVB();renderOverlay();
+},{passive:false});
+
+/* ---------- keyboard ---------- */
+const typing=el=>el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.tagName==='SELECT');
+window.addEventListener('keydown',e=>{
+  if(typing(e.target)||!$('#modal').hidden)return;
+  if(REVIEW){if(e.key==='Escape'){e.preventDefault();finishReview(false);}else if(e.key==='Enter'){e.preventDefault();finishReview(true);}else if(e.key===' '){spaceDown=true;e.preventDefault();}return}
+  const mod=e.ctrlKey||e.metaKey,key=e.key.toLowerCase();
+  if(mod&&key==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
+  if(mod&&key==='y'){e.preventDefault();doRedo();return}
+  if(mod&&key==='a'){e.preventDefault();SS=new Set(S.stations.map(s=>s.id));SE=new Set(S.edges.map(x=>x.id));if(tool==='draw')setTool('select');renderAll();return}
+  if(mod)return;
+  if(e.key===' '){spaceDown=true;svg.classList.add('panning');e.preventDefault();return}
+  if(key==='v')setTool('select');else if(key==='d')setTool('draw');else if(key==='b')setTool('bend');else if(key==='h')setTool('pan');else if(key==='g')toggleSnap();else if(key==='p')setTool('sketch');else if(key==='a')runAutoFix();
+  else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSel(true);}
+  else if(e.key==='Escape'){hideChooser();if(bgMove)setBgMove(false);else{clearSel();renderAll();}}
+  else if(e.key==='Enter'&&single()?.t==='st'){e.preventDefault();startEdit(stById(single().id));}
+  else if(/^[1-9]$/.test(e.key)&&S.lines[+e.key-1]){activeLine=S.lines[+e.key-1].id;renderLines();renderLineEdit();renderLineChip();renderOverlay();}
+  else if(e.key.startsWith('Arrow')&&SS.size){e.preventDefault();const st=S.cfg.snap||e.shiftKey?1:.25,dx=({ArrowLeft:-1,ArrowRight:1}[e.key]||0)*st,dy=({ArrowUp:-1,ArrowDown:1}[e.key]||0)*st,sn=snapshotSel();
+    act(()=>{if(!moveSet(sn.ids,dx,dy,sn.orig,sn.origWp))toast('그 자리에 다른 역이 있습니다');});}
+});
+window.addEventListener('keyup',e=>{if(e.key===' '){spaceDown=false;if(!drag)svg.classList.remove('panning');}});
+function setTool(t){tool=t;hover=null;hideChooser();renderTools();renderOverlay();}
+
+/* ---------- panels ---------- */
+document.querySelectorAll('.tool[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
+$('#hint').addEventListener('pointerdown',e=>{e.preventDefault();if(bgMove){setBgMove(false);return}hintClosed=true;renderTools();});
+function toggleSnap(){S.cfg.snap=!S.cfg.snap;save();renderTools();toast(S.cfg.snap?'격자에 붙여서 놓습니다':'역을 자유롭게 놓습니다 (정렬선이 도와줍니다)');}
+$('#snapBtn').onclick=toggleSnap;
+$('#fixBtn').onclick=runAutoFix;
+$('#addSel').onclick=()=>{addMode=!addMode;renderTools();};
+$('#selbar').addEventListener('click',e=>{const b=e.target.closest('[data-sb]');if(!b)return;
+  if(b.dataset.sb==='name'){const o=single();if(o?.t==='st')startEdit(stById(o.id));}
+  else if(b.dataset.sb==='info'){const o=single();if(o?.t==='st')openStationSheet(o.id,false);}
+  else if(b.dataset.sb==='props')openSheet('right');
+  else if(b.dataset.sb==='del')deleteSel(true);
+  else{clearSel();renderAll();}});
+const ICON_PHONE='<svg width="16" height="16" viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M7 12.2h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const ICON_PC='<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M5.5 14h5M8 11v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+function renderModeBtn(){$('#modeBtn').innerHTML=MOBILE?ICON_PC+'<span class="lbl-t">PC 화면</span>':ICON_PHONE+'<span class="lbl-t">모바일 화면</span>';}
+function setMode(m){
+  closeSheets();newQueue=[];
+  MOBILE=m==='mobile';document.documentElement.dataset.mode=m;
+  try{localStorage.setItem('subway-map-editor-mode',m)}catch(e){}
+  document.querySelector('meta[name=viewport]').setAttribute('content',MOBILE?'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover':'width=device-width,initial-scale=1');
+  COARSE=MOBILE||matchMedia('(pointer: coarse)').matches;
+  renderModeBtn();renderAll();requestAnimationFrame(()=>{setVB();fit();});
+  toast(MOBILE?'모바일 화면으로 바꿨습니다':'PC 화면으로 바꿨습니다');
+}
+$('#modeBtn').onclick=()=>setMode(MOBILE?'pc':'mobile');
+renderModeBtn();
+$('#lineChip').onclick=()=>openSheet('left');
+// drop-down menus: keep the whole panel on screen, wherever the button ended up after the toolbar wrapped
+function placePop(d){
+  const pop=d.querySelector('.pop');if(!d.open||!pop)return;
+  const r=d.querySelector('summary').getBoundingClientRect(),vw=document.documentElement.clientWidth;
+  pop.style.position='fixed';pop.style.right='auto';pop.style.top=Math.round(r.bottom+6)+'px';
+  const w=pop.offsetWidth;let x=r.right-w;if(x<8)x=r.left;if(x+w>vw-8)x=vw-8-w;if(x<8)x=8;
+  pop.style.left=Math.round(x)+'px';
+}
+document.querySelectorAll('details.menu').forEach(d=>d.addEventListener('toggle',()=>{if(d.open){document.querySelectorAll('details.menu[open]').forEach(o=>{if(o!==d)o.open=false});placePop(d);requestAnimationFrame(()=>placePop(d));}}));
+addEventListener('resize',()=>document.querySelectorAll('details.menu[open]').forEach(placePop));
+let menuJustClosed=false;
+document.addEventListener('pointerdown',e=>{if(e.target.closest('details.menu'))return;const open=document.querySelectorAll('details.menu[open]');if(open.length){open.forEach(o=>o.open=false);menuJustClosed=true;setTimeout(()=>menuJustClosed=false,0);}},true);
+$('#chooser').addEventListener('click',e=>{
+  const b=e.target.closest('[data-ch]');if(!b||!chooserState)return;
+  const ed=edgeById(chooserState.edge),l=b.dataset.ch;if(!ed){hideChooser();return}
+  if(ed.line!==l){if(hasEdge(ed.a,ed.b,l,ed.id)){toast('같은 노선 구간이 이미 있습니다');return}act(()=>{ed.line=l;activeLine=l;});}
+  hideChooser();
+});
+document.addEventListener('pointerdown',e=>{if(chooserState&&!e.target.closest('#chooser')&&!svg.contains(e.target))hideChooser();},true);
+$('#settingsBtn').onclick=()=>{clearSel();renderAll();openSheet('right');};
+document.querySelectorAll('.sh-done').forEach(b=>b.addEventListener('click',closeSheets));
+$('#backdrop').addEventListener('pointerdown',e=>{e.preventDefault();if(performance.now()-sheetOpenedAt>400)closeSheets();});
+$('#undo').onclick=doUndo;$('#redo').onclick=doRedo;
+$('#zIn').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k*1.25,r.left+r.width/2,r.top+r.height/2)};
+$('#zOut').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k/1.25,r.left+r.width/2,r.top+r.height/2)};
+$('#fit').onclick=fit;
+document.addEventListener('focusin',e=>{if(e.target.dataset?.live!==undefined)preInput=JSON.stringify(S);});
+document.addEventListener('change',e=>{if(e.target.dataset?.live!==undefined&&preInput){if(JSON.stringify(S)!==preInput){pushUndo(preInput);save();}preInput=JSON.stringify(S);renderTools();renderLines();}});
+document.addEventListener('input',e=>{
+  const t=e.target,L=lineById(activeLine),one=single(),s=one?.t==='st'&&stById(one.id);
+  if(t.id==='leName'&&L){L.name=t.value;renderLines();renderLegend();}
+  else if(t.id==='leShort'&&L){L.short=t.value;renderLines();renderLegend();t.closest('.edit-card').querySelector('.le-head').innerHTML=badge(L)+'<span>지금 그리는 노선</span>';}
+  else if(t.id==='leColor'&&L){L.color=okColor(t.value);render();renderLines();t.closest('.edit-card').querySelector('.le-head').innerHTML=badge(L)+'<span>지금 그리는 노선</span>';}
+  else if(t.id==='psName'&&s){s.name=t.value;render();}
+  else if(t.id==='psEn'&&s){s.en=t.value;render();}
+  else if(t.id==='cfW'){S.cfg.width=+t.value;render();}
+  else if(t.id==='cfR'){S.cfg.radius=+t.value;render();}
+  else if(t.id==='bgOp'&&S.bg){S.bg.opacity=+t.value;renderBg();}
+  else if(t.id==='bgSc'&&S.bg){const r=bgRect(),cx=r.x+r.w/2,cy=r.y+r.h/2;S.bg.scale=+t.value;S.bg.x=cx-S.bg.w0*S.bg.scale/2;S.bg.y=cy-S.bg.h0*S.bg.scale/2;renderBg();renderOverlay();t.parentElement.firstChild.textContent=`크기 ${Math.round(S.bg.scale*100)}% `;}
+});
+$('#left').addEventListener('click',e=>{
+  const row=e.target.closest('.lrow');
+  if(row){activeLine=row.dataset.line;if(tool!=='draw')setTool('draw');renderLines();renderLineEdit();renderLineChip();renderOverlay();save();if(MOBILE)closeSheets();return}
+  if(e.target.id==='leRound'){makeRound(activeLine);return}
+  if(e.target.id==='leDel'){
+    const n=S.edges.filter(x=>x.line===activeLine).length;
+    if(n&&!e.target.classList.contains('armed')){e.target.classList.add('armed');e.target.textContent=`구간 ${n}개도 함께 지워집니다 · 한 번 더 누르기`;return}
+    act(()=>{S.edges=S.edges.filter(x=>x.line!==activeLine);S.lines=S.lines.filter(l=>l.id!==activeLine);fixRefs();});
+  }
+});
+function hslHex(h){const s=.65,l=.45,a=s*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return Math.round((l-a*Math.max(-1,Math.min(k-3,9-k,1)))*255).toString(16).padStart(2,'0')};return '#'+f(0)+f(8)+f(4)}
+$('#addLine').onclick=()=>{
+  const v=$('#preset').value,p=PRESETS.find(q=>q[0]===v);
+  act(()=>{const id='L'+uid();S.lines.push(p?{id,name:p[0],short:p[1],color:p[2]}:{id,name:'새 노선',short:'N',color:hslHex(Math.floor(Math.random()*360))});activeLine=id;});
+  if(!p)setTimeout(()=>{const i=$('#leName');i&&(i.focus(),i.select())},0);
+};
+$('#props').addEventListener('click',e=>{
+  const b=e.target.closest('button');const cb=e.target.closest('#cfGrid');
+  if(cb){act(()=>{S.cfg.grid=cb.checked});return}
+  if(!b)return;
+  const edges=()=>[...SE].map(edgeById).filter(Boolean);
+  if(b.dataset.tab){propsTab=b.dataset.tab;renderProps();return}
+  if(b.dataset.arcflip){act(()=>{[...SE].map(edgeById).forEach(ed=>{if(ed.arc){const A=stById(ed.a),B=stById(ed.b),m=[(A.x+B.x)/2,(A.y+B.y)/2];ed.arc=[r3(2*m[0]-ed.arc[0]),r3(2*m[1]-ed.arc[1])];}else ed.arcFlip=!ed.arcFlip;});});return}
+  if(b.dataset.icon){const k=b.dataset.icon;act(()=>{SS.forEach(id=>{const st=stById(id),ic=iconsOf(st);st.icons=ic.includes(k)?ic.filter(x=>x!==k):[...ic,k];});});return}
+  if(b.dataset.kind){act(()=>{SS.forEach(id=>stById(id).kind=b.dataset.kind)});return}
+  if(b.dataset.xo){act(()=>{SS.forEach(id=>stById(id).xo=b.dataset.xo)});return}
+  if(b.dataset.dotmv!==undefined){const o=single();if(o?.t!=='st')return;const st=stById(o.id),cur=[...((st.kind==='via'?VIAORD:DOTS)[st.id]||[])],i=+b.dataset.dotmv,j=i+(+b.dataset.dir);if(j<0||j>=cur.length)return;[cur[i],cur[j]]=[cur[j],cur[i]];act(()=>{st.dots=cur;});return}
+  if(b.dataset.dotauto){const o=single();if(o?.t==='st')act(()=>{stById(o.id).dots=null;});return}
+  if(b.dataset.allauto){act(()=>{S.stations.forEach(st=>st.lp='auto')});toast('모든 역 이름을 자동 배치했습니다');return}
+  if(b.dataset.lp){act(()=>{SS.forEach(id=>stById(id).lp=b.dataset.lp)});}
+  if(b.dataset.lo){act(()=>{SS.forEach(id=>stById(id).lo=b.dataset.lo)});}
+  else if(b.dataset.setline){let skipped=0;act(()=>{for(const ed of edges()){if(ed.line===b.dataset.setline)continue;if(hasEdge(ed.a,ed.b,b.dataset.setline,ed.id)){skipped++;continue}ed.line=b.dataset.setline;}});if(skipped)toast(`같은 노선 구간이 이미 있어 ${skipped}개는 건너뛰었습니다`);}
+  else if(b.dataset.route){const r=b.dataset.route;act(()=>{for(const ed of edges()){if(r==='free')toFree(ed);else{ed.route=r;ed.wp=[];if(r!=='arc')ed.arc=null;}}});if(r==='free'&&tool!=='bend'){setTool('bend');toast('자유 변형 도구가 켜졌습니다. 선을 끌어 보세요');}}
+  else if(b.dataset.dir!==undefined){act(()=>{edges().forEach(ed=>ed.dir=+b.dataset.dir)});}
+  else if(b.dataset.defroute){act(()=>{S.cfg.route=b.dataset.defroute});}
+  else if(b.dataset.del){deleteSel(b.dataset.del==='keep');if(MOBILE){newQueue=newQueue.filter(stById);closeSheets();}}
+  else if(b.id==='selNone'){clearSel();renderAll();}
+});
+$('#newMap').onclick=()=>openModal('새로 만들기',`<p style="margin:0">‘비우고 시작’은 지금 노선도를 지우고 빈 격자에서 시작합니다. 노선 목록과 배경 이미지는 남겨 둡니다.<br>‘기본 노선도로’는 처음 화면의 기본 노선도를 불러옵니다. 배경 이미지는 남겨 둡니다.<br>어느 쪽이든 실행 취소(↶)로 되돌릴 수 있습니다.</p>`,[['취소',closeModal],['기본 노선도로',()=>{closeModal();act(()=>{const d=sample();S.lines=d.lines;S.stations=d.stations;S.edges=d.edges;S.cfg=d.cfg;clearSel();});if(!lineById(activeLine))activeLine=S.lines[1]?.id||S.lines[0]?.id||null;renderAll();fit();toast('기본 노선도를 불러왔습니다');}],['비우고 시작',()=>{closeModal();act(()=>{S.stations=[];S.edges=[];clearSel();});fit();}]]);
+
+/* ---------- background ---------- */
+function loadBgFile(f){
+  if(!f||!/^image\//.test(f.type)){toast('이미지 파일을 골라 주세요');return}
+  const url=URL.createObjectURL(f),img=new Image();
+  img.onload=()=>{
+    const m=2400,sc=Math.min(1,m/Math.max(img.naturalWidth,img.naturalHeight)),cv=document.createElement('canvas');
+    cv.width=Math.max(1,Math.round(img.naturalWidth*sc));cv.height=Math.max(1,Math.round(img.naturalHeight*sc));
+    const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);
+    BGSRC=cv.toDataURL('image/jpeg',.88);
+    const r=svg.getBoundingClientRect(),vw=r.width/view.k,vh=r.height/view.k,ar=cv.height/cv.width;
+    let w0=vw*.85,h0=w0*ar;if(h0>vh*.85){h0=vh*.85;w0=h0/ar;}
+    const keep=S.bg;
+    act(()=>{S.bg={x:view.x+(vw-w0)/2,y:view.y+(vh-h0)/2,w0,h0,scale:1,opacity:keep?keep.opacity:.45,show:true,exp:keep?keep.exp:false};});
+    saveBg();setBgMove(true);toast('배경을 넣었습니다. 끌어서 위치를 맞춘 뒤 Esc를 누르세요');
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('이미지를 읽지 못했습니다');};
+  img.src=url;
+}
+$('#bgPop').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='bgFile'){loadBgFile(t.files[0]);t.value='';}
+  else if(t.id==='bgShow'){act(()=>{S.bg.show=t.checked});if(!t.checked&&bgMove)setBgMove(false);}
+  else if(t.id==='bgExp'){act(()=>{S.bg.exp=t.checked});}
+});
+$('#bgPop').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='bgMoveBtn'){const on=!bgMove;if(on&&!S.bg.show)act(()=>{S.bg.show=true});setBgMove(on);if(on)closeMenus();}
+  else if(b.id==='bgDel'){
+    if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='한 번 더 누르면 삭제';return}
+    BGSRC=null;saveBg();bgMove=false;act(()=>{S.bg=null});renderBgPop();
+  }
+});
+
+/* ---------- import / export ---------- */
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2600)}
+function openModal(title,html,btns){
+  const box=$('#modalBox');box.innerHTML=`<h3>${esc(title)}</h3>${html}<div class="acts">${btns.map((b,i)=>`<button class="pbtn" data-mb="${i}">${esc(b[0])}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-mb]').forEach(el=>el.onclick=()=>btns[+el.dataset.mb][1](box));
+  $('#modal').hidden=false;
+}
+function closeModal(){$('#modal').hidden=true}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+function exportSVG(mode){
+  if(!S.stations.length){toast('내보낼 노선도가 없습니다');return null}
+  let bb;try{bb=$('#content').getBBox()}catch(e){return null}
+  let bx=bb.x,by=bb.y,bx2=bb.x+bb.width,by2=bb.y+bb.height,img='';
+  if(S.bg&&BGSRC&&S.bg.show&&S.bg.exp){const r=bgRect();bx=Math.min(bx,r.x);by=Math.min(by,r.y);bx2=Math.max(bx2,r.x+r.w);by2=Math.max(by2,r.y+r.h);
+    img=`<image href="${BGSRC}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" opacity="${S.bg.opacity}" preserveAspectRatio="none"/>`;}
+  const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id)),pad=48,oneway=S.edges.some(e=>e.dir);
+  const x=bx-pad,y=by-pad,w=Math.max(bx2-bx+pad*2,320),maxW=w-pad*2;
+  let lx=0,row=0,items='';
+  const place=iw=>{if(lx+iw>maxW&&lx>0){lx=0;row++}const r=[x+pad+lx,row*32];lx+=iw;return r};
+  used.forEach(l=>{const s=l.short||'?',bw=s.length<2?24:s.length*8+16,[ix,iy]=place(bw+8+l.name.length*12.5+20);
+    items+=`<rect x="${ix}" y="${iy}" width="${bw}" height="24" rx="12" fill="${okColor(l.color)}"/><text x="${ix+bw/2}" y="${iy+16.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${esc(s)}</text><text x="${ix+bw+8}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">${esc(l.name)}</text>`;});
+  if(oneway){const [ix,iy]=place(30+8+5*12.5+20);items+=`<g transform="translate(${ix} ${iy+5})"><path d="M2 7H28" stroke="#555" stroke-width="7" stroke-linecap="round"/><path d="M12 3.5L16 7L12 10.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g><text x="${ix+38}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">일방향 운행</text>`;}
+  for(const i of ICONS.filter(i=>S.stations.some(s=>iconsOf(s).includes(i.k)))){const [ix,iy]=place(i.w+8+tw(i.label,12.5)+20);items+=`<use href="#ic-${i.k}" x="${ix}" y="${iy+5}" width="${i.w}" height="14"/><text x="${ix+i.w+8}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">${esc(i.label)}</text>`;}
+  const legH=items?(row+1)*32+16:0,h=by2-by+pad*2+legH,legY=by2+pad*1.5;
+  const pdf=mode==='pdf',b=build(pdf?'pdf':true),defs=pdf?ICON_DEFS.replace(/Arial, Helvetica, sans-serif/g,'helvetica'):ICON_DEFS;
+  let str=`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="${x} ${y} ${w} ${h}" font-family="${pdf?'NanumGothic':FONT}"><defs>${defs}</defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>${img}${b.edges}${b.arrows}${b.sts}${b.lbls}<g transform="translate(0 ${legY})">${items}</g></svg>`;
+  if(pdf)str=str.replace(/font-weight="(\d+)"/g,(m,n)=>`font-weight="${+n>=600?'bold':'normal'}"`);
+  render();return {str,w,h};
+}
+const MIME={png:'image/png',jpg:'image/jpeg',pdf:'application/pdf',svg:'image/svg+xml',json:'application/json'};
+function browserDownload(name,data){
+  const ext=name.split('.').pop(),blob=data instanceof Blob?data:new Blob([data],{type:(MIME[ext]||'application/octet-stream')+';charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.rel='noopener';a.style.display='none';
+  document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
+}
+async function saveFile(name,data,fallback){
+  if(downloads){
+    try{await downloads.save({filename:name,data});toast('파일을 저장했습니다');return}
+    catch(err){if(err?.code==='declined')return;if(err?.code==='rate_limited'){toast('잠시 후 다시 시도해 주세요');return}}
+  }
+  // outside Claude (your own site, Netlify, a local file) the browser downloads it directly
+  if(!window.claude){browserDownload(name,data);toast('다운로드를 시작했습니다');return}
+  fallback();
+}
+function loadScript(srcs){return new Promise((res,rej)=>{let i=0;const next=()=>{if(i>=srcs.length)return rej(new Error('PDF 도구를 불러오지 못했습니다'));const el=document.createElement('script');el.src=srcs[i++];el.onload=res;el.onerror=()=>{el.remove();next()};document.head.appendChild(el)};next()})}
+const FONT_FILES={R:['fonts/NanumGothic-Regular.ttf','https://cdn.jsdelivr.net/npm/@expo-google-fonts/nanum-gothic@0.4.0/400Regular/NanumGothic_400Regular.ttf'],
+  B:['fonts/NanumGothic-Bold.ttf','https://cdn.jsdelivr.net/npm/@expo-google-fonts/nanum-gothic@0.4.0/700Bold/NanumGothic_700Bold.ttf'],
+  XB:['fonts/NanumGothic-ExtraBold.ttf','https://cdn.jsdelivr.net/npm/@expo-google-fonts/nanum-gothic@0.4.0/800ExtraBold/NanumGothic_800ExtraBold.ttf']};
+const fontCache={};
+async function fontB64(k){
+  if(fontCache[k])return fontCache[k];
+  for(const u of FONT_FILES[k]){try{const r=await fetch(u);if(!r.ok)continue;const buf=new Uint8Array(await r.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));return fontCache[k]=btoa(bin)}catch(e){}}
+  throw new Error('한글 글꼴을 불러오지 못했습니다');
+}
+let pdfBusy=false;
+async function exportPDF(){
+  if(pdfBusy)return;const ex=exportSVG('pdf');if(!ex)return;pdfBusy=true;toast('PDF를 만드는 중입니다…');
+  try{
+    if(!window.jspdf)await loadScript(['lib/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js']);
+    if(!window.svg2pdf)await loadScript(['lib/svg2pdf.umd.min.js','https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.4/dist/svg2pdf.umd.min.js']);
+    const [R,B,XB]=await Promise.all([fontB64('R'),fontB64('B'),fontB64('XB')]);
+    const pw=ex.w*.75,ph=ex.h*.75,doc=new window.jspdf.jsPDF({orientation:pw>ph?'l':'p',unit:'pt',format:[pw,ph],compress:true});
+    doc.addFileToVFS('NG-R.ttf',R);doc.addFont('NG-R.ttf','NanumGothic','normal');
+    doc.addFileToVFS('NG-B.ttf',B);doc.addFont('NG-B.ttf','NanumGothic','bold');
+    doc.addFileToVFS('NG-XB.ttf',XB);doc.addFont('NG-XB.ttf','NanumGothicXB','bold');doc.addFont('NG-XB.ttf','NanumGothicXB','normal');
+    doc.setProperties({title:'지하철 노선도'});
+    const holder=document.createElement('div');holder.style.cssText='position:fixed;left:-99999px;top:0;width:10px;height:10px;overflow:hidden';
+    holder.innerHTML=ex.str;document.body.appendChild(holder);
+    try{await window.svg2pdf.svg2pdf(holder.firstElementChild,doc,{x:0,y:0,width:pw,height:ph});}finally{holder.remove();}
+    await saveFile('노선도.pdf',doc.output('blob'),()=>toast('PDF를 저장할 수 없는 화면입니다'));
+  }catch(err){toast('PDF를 만들지 못했습니다: '+(err.message||err));}
+  finally{pdfBusy=false;}
+}
+function copyBtn(box){const ta=box.querySelector('textarea');navigator.clipboard?.writeText(ta.value).then(()=>toast('복사했습니다'),()=>{ta.select();toast('선택된 내용을 복사해 주세요')})}
+document.querySelectorAll('[data-exp]').forEach(b=>b.addEventListener('click',()=>{
+  closeMenus();const kind=b.dataset.exp;
+  if(kind==='json'){
+    const txt=JSON.stringify({app:'subway-map-editor',version:2,...S,bgSrc:BGSRC||undefined});
+    saveFile('노선도.json',txt,()=>openModal('JSON 내보내기',`<p class="mute">아래 내용을 복사해 .json 파일로 저장하면 ‘불러오기’로 다시 열 수 있습니다.</p><textarea readonly>${esc(txt)}</textarea>`,[['복사',copyBtn],['닫기',closeModal]]));
+    return;
+  }
+  if(kind==='pdf'){exportPDF();return}
+  const ex=exportSVG();if(!ex)return;
+  if(kind==='svg'){saveFile('노선도.svg',ex.str,()=>openModal('SVG 내보내기',`<textarea readonly>${esc(ex.str)}</textarea>`,[['복사',copyBtn],['닫기',closeModal]]));return}
+  const url=URL.createObjectURL(new Blob([ex.str],{type:'image/svg+xml'})),img=new Image(),jpg=kind==='jpg';
+  img.onload=()=>{
+    // up to 4x, kept under the canvas size phones allow
+    const sc=Math.max(1,Math.min(4,Math.sqrt(16e6/(ex.w*ex.h)))),cv=document.createElement('canvas');cv.width=Math.round(ex.w*sc);cv.height=Math.round(ex.h*sc);
+    const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.scale(sc,sc);c.drawImage(img,0,0,ex.w,ex.h);URL.revokeObjectURL(url);
+    cv.toBlob(blob=>saveFile(jpg?'노선도.jpg':'노선도.png',blob,()=>toast('이 화면에서는 파일을 저장할 수 없습니다')),jpg?'image/jpeg':'image/png',.95);};
+  img.onerror=()=>toast('이미지를 만들지 못했습니다');img.src=url;
+}));
+$('#file').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const raw=JSON.parse(await f.text()),o=normalize(raw);
+    const src=typeof raw.bgSrc==='string'&&/^data:image\/(png|jpe?g|webp|gif);base64,/.test(raw.bgSrc)?raw.bgSrc:null;
+    act(()=>{S=o;if(!src)S.bg=null;clearSel();fixRefs();});BGSRC=src;saveBg();renderAll();fit();toast('노선도를 불러왔습니다');}
+  catch(err){toast('불러오지 못했습니다: '+err.message);}
+});
+
+function renderReviewOverlay(){
+  const k=view.k,B=JSON.parse(REVIEW.base);let o='';
+  REVIEW.items.forEach((it,i)=>{const foc=REVIEW.focus===i;
+    if(it.kind==='move'){const st=S.stations.find(x=>x.id===it.id);if(!st)return;const a=[it.from[0]*G,it.from[1]*G],c=[st.x*G,st.y*G];
+      if(it.on&&!REVIEW.compare)o+=`<line x1="${a[0]}" y1="${a[1]}" x2="${c[0]}" y2="${c[1]}" class="rv-arrow" stroke-width="${(1.4/k).toFixed(2)}"/><circle cx="${a[0]}" cy="${a[1]}" r="${(6/k).toFixed(1)}" class="rv-before" stroke-width="${(1.6/k).toFixed(2)}"/>`;
+      else o+=`<circle cx="${c[0]}" cy="${c[1]}" r="${(11/k).toFixed(1)}" class="rv-off" stroke-width="${(2/k).toFixed(2)}"/>`;
+      if(foc)o+=`<circle cx="${c[0]}" cy="${c[1]}" r="${(18/k).toFixed(1)}" class="rv-focus" stroke-width="${(3/k).toFixed(2)}"/>`;}
+    else{const e=B.edges.find(x=>x.id===it.id);if(!e)return;const A=B.stations.find(x=>x.id===e.a),Bb=B.stations.find(x=>x.id===e.b);
+      const pts=catmull([[A.x*G,A.y*G],...it.from.wp.map(q=>[q[0]*G,q[1]*G]),[Bb.x*G,Bb.y*G]],8),mid=pts[Math.floor(pts.length/2)];
+      if(it.on&&!REVIEW.compare)o+=`<path d="M${pts.map(fmt).join('L')}" class="rv-before" fill="none" stroke-width="${(1.6/k).toFixed(2)}"/>`;
+      else o+=`<circle cx="${mid[0].toFixed(1)}" cy="${mid[1].toFixed(1)}" r="${(9/k).toFixed(1)}" class="rv-off" stroke-width="${(2/k).toFixed(2)}"/>`;
+      if(foc)o+=`<circle cx="${mid[0].toFixed(1)}" cy="${mid[1].toFixed(1)}" r="${(18/k).toFixed(1)}" class="rv-focus" stroke-width="${(3/k).toFixed(2)}"/>`;}
+  });
+  ov.innerHTML=o;
+}
+function makeRound(lineId){
+  // put the line's stations on one circle (keeping their order around it) and join them with arcs of that circle
+  let es=S.edges.filter(e=>e.line===lineId);if(es.length<2){toast('구간이 2개 이상 있어야 원으로 만들 수 있습니다');return}
+  // only the loop itself goes round; branches hanging off it stay where they are
+  let core=[...es];for(;;){const deg={};core.forEach(e=>{deg[e.a]=(deg[e.a]||0)+1;deg[e.b]=(deg[e.b]||0)+1;});const nx=core.filter(e=>deg[e.a]>1&&deg[e.b]>1);if(nx.length===core.length)break;core=nx;}
+  if(core.length>=3)es=core;
+  const ids=[...new Set(es.flatMap(e=>[e.a,e.b]))],st=ids.map(stById),cx=st.reduce((t,s)=>t+s.x,0)/st.length,cy=st.reduce((t,s)=>t+s.y,0)/st.length;
+  let R=st.reduce((t,s)=>t+Math.hypot(s.x-cx,s.y-cy),0)/st.length;if(R<2)R=Math.max(2,st.length*.8);
+  act(()=>{for(const s of st){const a=Math.atan2(s.y-cy,s.x-cx);s.x=r3(cx+R*Math.cos(a));s.y=r3(cy+R*Math.sin(a));}
+    for(const e of es){e.route='arc';e.arc=[r3(cx),r3(cy)];e.wp=[];}});
+  const ln=lineById(lineId)?.name||'노선';toast(`${ln}${josa(ln,'을','를')} 원으로 만들었습니다 · 되돌리기(↶) 가능`);
+}
+/* ---------- auto straighten ---------- */
+const D8=[...Array(8)].map((_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)].map(c=>Math.abs(c)<1e-9?0:c));
+const snapU=v=>D8[((Math.round(Math.atan2(v[1],v[0])/(Math.PI/4))%8)+8)%8];
+function autoStraighten(only){
+  // Pull every segment onto the nearest of the 8 map directions (0/45/90 degrees) and make lines that
+  // almost pass straight through a station really straight, moving stations as little as possible.
+  const ids=only&&only.size?new Set(only):new Set(S.stations.map(s=>s.id));
+  const es=S.edges.filter(e=>ids.has(e.a)||ids.has(e.b));if(!es.length)return 0;
+  const P={},O={};S.stations.forEach(s=>{P[s.id]=[s.x,s.y];O[s.id]=[s.x,s.y];});
+  const adj={};let C=[];
+  const recompute=()=>{
+    C=es.map(e=>{const v=[P[e.b][0]-P[e.a][0],P[e.b][1]-P[e.a][1]],u=snapU(v),l=Math.hypot(v[0],v[1])||1;
+      // a segment far from every map direction is a deliberate bend: leave its angle alone
+      return {e,u,L:1,w:e.route!=='arc'&&(v[0]*u[0]+v[1]*u[1])/l>.955?1:0}});
+    const by={};C.forEach(c=>{for(const sid of [c.e.a,c.e.b])(by[sid+'|'+c.e.line]||=[]).push(c);});
+    for(const k in by){const cs=by[k];if(cs.length!==2||!cs[0].w||!cs[1].w)continue;const sid=k.slice(0,k.indexOf('|'));
+      const out=c=>{const o=c.e.a===sid?c.e.b:c.e.a,v=[P[o][0]-P[sid][0],P[o][1]-P[sid][1]],l=Math.hypot(v[0],v[1])||1;return [v[0]/l,v[1]/l]};
+      const v1=out(cs[0]),v2=out(cs[1]);
+      if(v1[0]*v2[0]+v1[1]*v2[1]<-.8){const m=snapU([v1[0]-v2[0],v1[1]-v2[1]]),set=(c,d)=>{c.u=c.e.a===sid?d:[-d[0],-d[1]]};set(cs[0],m);set(cs[1],[-m[0],-m[1]]);}}
+    for(const c of C){const v=[P[c.e.b][0]-P[c.e.a][0],P[c.e.b][1]-P[c.e.a][1]];c.L=Math.max(1,Math.round((v[0]*c.u[0]+v[1]*c.u[1])*2)/2);}
+    for(const k in adj)delete adj[k];C.forEach(c=>{(adj[c.e.a]||=[]).push(c);(adj[c.e.b]||=[]).push(c);});
+  };
+  const w0=.008;
+  const align=tol=>{for(const ax of [0,1]){const arr=[...ids].filter(id=>adj[id]).sort((a,b)=>P[a][ax]-P[b][ax]);let grp=[];
+    const flush=()=>{if(grp.length>1){const m=grp.reduce((t,id)=>t+P[id][ax],0)/grp.length;grp.forEach(id=>P[id][ax]=m);}grp=[];};
+    for(const id of arr){if(grp.length&&P[id][ax]-P[grp[grp.length-1]][ax]>tol)flush();grp.push(id);}flush();}};
+  for(let round=0;round<3;round++){
+    for(let it=0;it<320;it++){
+      if(it%64===0)recompute();
+      for(const id of ids){const lst=adj[id];if(!lst)continue;let sx=w0*O[id][0],sy=w0*O[id][1],w=w0;
+        for(const c of lst){if(!c.w)continue;const isA=c.e.a===id,o=isA?c.e.b:c.e.a;sx+=isA?P[o][0]-c.u[0]*c.L:P[o][0]+c.u[0]*c.L;sy+=isA?P[o][1]-c.u[1]*c.L:P[o][1]+c.u[1]*c.L;w++;}
+        if(w>w0)P[id]=[sx/w,sy/w];}
+    }
+    // line up stations that ended up almost on the same row or column, then settle again
+    align(.18+.06*round);
+  }
+  let moved=0;
+  for(const id of ids){const s=stById(id);if(!s||!adj[id])continue;const nx=r3(P[id][0]),ny=r3(P[id][1]);if(Math.hypot(nx-s.x,ny-s.y)>.01)moved++;s.x=nx;s.y=ny;}
+  for(const e of es){const A=stById(e.a),B=stById(e.b),v=[B.x-A.x,B.y-A.y],u=snapU(v),l=Math.hypot(v[0],v[1])||1;
+    if(e.route==='arc')continue;e.wp=[];e.route=(v[0]*u[0]+v[1]*u[1])/l>.9994?'straight':(e.route==='free'||e.route==='straight'?S.cfg.route:e.route);}
+  return moved||1;
+}
+const DEV_CLEAN=Math.cos(.6*Math.PI/180),DEV_MESSY=Math.cos(12*Math.PI/180);
+function wiggle(e){ // how far a hand-bent line strays from the straight chord, in grid units
+  if(e.route!=='free'||!e.wp.length)return 0;const A=W(stById(e.a)),B=W(stById(e.b));let m=0;
+  for(const q of catmull(ctrlPts(e),8))m=Math.max(m,distSeg(q,A,B));return m/G;}
+function planFix(only){
+  // Gentle version of the straightener for the "자동 보정" button: it only touches what looks accidental —
+  // segments a few degrees off a map direction, and small wobbles drawn by hand. Clear bends and big curves are left alone.
+  const ids=only&&only.size?new Set(only):new Set(S.stations.map(s=>s.id));
+  const es=S.edges.filter(e=>ids.has(e.a)||ids.has(e.b));if(!es.length)return [];
+  const P={},O={};S.stations.forEach(s=>{P[s.id]=[s.x,s.y];O[s.id]=[s.x,s.y];});
+  const wig={};es.forEach(e=>wig[e.id]=wiggle(e));
+  const keepCurve=e=>e.route==='free'&&e.wp.length&&wig[e.id]>.5;
+  // what each segment is now: 'keep' (already clean, hold it), 'fix' (a few degrees off, or a tiny accidental kink), 'bend' (a deliberate bend: hands off)
+  const cls={};
+  for(const e of es){const A=[O[e.a][0],O[e.a][1]],B=[O[e.b][0],O[e.b][1]],v=[B[0]-A[0],B[1]-A[1]],l=Math.hypot(v[0],v[1])||1,u=snapU(v),c=(v[0]*u[0]+v[1]*u[1])/l;
+    if(e.route==='straight'||(e.route==='free'&&e.wp.length)){cls[e.id]=keepCurve(e)?'bend':c>=DEV_CLEAN&&!(e.route==='free'&&e.wp.length)?'keep':c>=DEV_MESSY?'fix':'bend';continue}
+    if(e.route==='free'){cls[e.id]=c>=DEV_CLEAN?'keep':c>=DEV_MESSY?'fix':'bend';continue}
+    if(e.route==='arc'){cls[e.id]='bend';continue}
+    const P3=dedupe(octPts(A,B,e.route));
+    if(P3.length<3){cls[e.id]='keep';continue}
+    const l1=Math.hypot(P3[1][0]-P3[0][0],P3[1][1]-P3[0][1]),l2=Math.hypot(P3[2][0]-P3[1][0],P3[2][1]-P3[1][1]),mn=Math.min(l1,l2);
+    cls[e.id]=mn<.45&&mn/(l1+l2)<.15?'fix':'bend';}
+  const adj={};let C=[];
+  const recompute=()=>{
+    C=es.map(e=>{const v=[P[e.b][0]-P[e.a][0],P[e.b][1]-P[e.a][1]],u=snapU(v),l=Math.hypot(v[0],v[1])||1,c=(v[0]*u[0]+v[1]*u[1])/l;
+      return {e,u,L:1,w:cls[e.id]==='bend'?0:1}});
+    const by={};C.forEach(c=>{for(const sid of [c.e.a,c.e.b])(by[sid+'|'+c.e.line]||=[]).push(c);});
+    for(const k in by){const cs=by[k];if(cs.length!==2||!cs[0].w||!cs[1].w)continue;const sid=k.slice(0,k.indexOf('|'));
+      const out=c=>{const o=c.e.a===sid?c.e.b:c.e.a,v=[P[o][0]-P[sid][0],P[o][1]-P[sid][1]],l=Math.hypot(v[0],v[1])||1;return [v[0]/l,v[1]/l]};
+      const v1=out(cs[0]),v2=out(cs[1]);
+      if(v1[0]*v2[0]+v1[1]*v2[1]<-.96){const m=snapU([v1[0]-v2[0],v1[1]-v2[1]]),set=(c,d)=>{c.u=c.e.a===sid?d:[-d[0],-d[1]]};set(cs[0],m);set(cs[1],[-m[0],-m[1]]);}}
+    for(const c of C){const v=[P[c.e.b][0]-P[c.e.a][0],P[c.e.b][1]-P[c.e.a][1]];c.L=Math.max(.5,v[0]*c.u[0]+v[1]*c.u[1]);}
+    for(const k in adj)delete adj[k];C.forEach(c=>{(adj[c.e.a]||=[]).push(c);(adj[c.e.b]||=[]).push(c);});
+  };
+  // stations sitting on clean segments hold still; the odd one out is the one that moves
+  const hold={};for(const id of ids){const mine=es.filter(e=>e.a===id||e.b===id);hold[id]=.02+1.5*(mine.length?mine.filter(e=>cls[e.id]==='keep').length/mine.length:1);}
+  for(let it=0;it<600;it++){
+    if(it%60===0)recompute();
+    for(const id of ids){const lst=adj[id];if(!lst)continue;const w0=hold[id];let sx=w0*O[id][0],sy=w0*O[id][1],w=w0;
+      for(const c of lst){if(!c.w)continue;const isA=c.e.a===id,o=isA?c.e.b:c.e.a;sx+=isA?P[o][0]-c.u[0]*c.L:P[o][0]+c.u[0]*c.L;sy+=isA?P[o][1]-c.u[1]*c.L:P[o][1]+c.u[1]*c.L;w++;}
+      if(w>w0)P[id]=[sx/w,sy/w];}
+  }
+  const items=[];
+  for(const id of ids){const s=stById(id);if(!s)continue;const to=[r3(P[id][0]),r3(P[id][1])],d=Math.hypot(to[0]-s.x,to[1]-s.y);
+    if(d>.05)items.push({kind:'move',id,from:[s.x,s.y],to,dist:d,big:d>1,on:d<=1});}
+  for(const e of es){if(e.route!=='free'||!e.wp.length)continue;const big=wig[e.id]>.5;
+    items.push({kind:'shape',id:e.id,from:{route:e.route,wp:e.wp.map(q=>[...q])},to:{route:S.cfg.route},dist:wig[e.id],big,on:!big});}
+  // after the moves, a segment that lines up exactly is drawn as one straight stroke
+  items.sort((a,b)=>(a.big-b.big)||(b.dist-a.dist));
+  return items;
+}
+function runAutoFix(){
+  if(REVIEW)return;
+  const only=SS.size?new Set(SS):null,items=planFix(only);
+  if(!items.length){toast(only?'고른 역 주변은 이미 깔끔합니다':'보정할 곳이 없습니다. 이미 깔끔합니다');return}
+  if(editing)endEdit(true);hideChooser();
+  REVIEW={base:JSON.stringify(S),items,compare:false,focus:null,only:!!only};
+  clearSel();applyReview();renderAll();
+  if(MOBILE)openSheet('right');
+}
+function applyReview(){
+  const B=JSON.parse(REVIEW.base);
+  if(!REVIEW.compare)for(const it of REVIEW.items){if(!it.on)continue;
+    if(it.kind==='move'){const st=B.stations.find(x=>x.id===it.id);if(st){st.x=it.to[0];st.y=it.to[1];}}
+    else{const e=B.edges.find(x=>x.id===it.id);if(e){e.route=it.to.route;e.wp=[];}}}
+  S=B;render();
+}
+function finishReview(ok){
+  if(!REVIEW)return;const R=REVIEW,n=R.items.filter(i=>i.on).length;
+  if(ok){R.compare=false;applyReview();if(JSON.stringify(S)!==R.base){pushUndo(R.base);save();}}
+  else S=JSON.parse(R.base);
+  REVIEW=null;fixRefs();renderAll();if(MOBILE)closeSheets();
+  toast(ok?(n?`${n}곳을 보정했습니다 · 되돌리기(↶) 가능`:'아무것도 바꾸지 않았습니다'):'보정을 취소했습니다');
+}
+function reviewItemAt(k,id){if(!REVIEW||!id)return -1;return REVIEW.items.findIndex(it=>it.kind==='move'?(k!=='edge'&&it.id===id):(k==='edge'&&it.id===id))}
+function toggleItem(i,on){const it=REVIEW.items[i];if(!it)return;it.on=on===undefined?!it.on:on;REVIEW.focus=i;applyReview();renderProps();renderReviewBar();}
+function itemLabel(it){
+  if(it.kind==='move'){const st=JSON.parse(REVIEW.base).stations.find(x=>x.id===it.id);return {k:'역 위치',n:esc(st?.name||'이름 없는 역'),d:`${it.dist.toFixed(1)}칸 이동${it.big?' · 크게 옮겨짐':''}`};}
+  const B=JSON.parse(REVIEW.base),e=B.edges.find(x=>x.id===it.id),nm=id=>esc(B.stations.find(x=>x.id===id)?.name||'역'),L=lineById(e?.line);
+  return {k:'선 펴기',n:`${L?badge(L):''} ${nm(e?.a)}–${nm(e?.b)}`,d:it.big?'크게 휜 곡선 · 의도한 모양일 수 있음':'작은 흔들림'};
+}
+function reviewPanel(){
+  const R=REVIEW,n=R.items.length,on=R.items.filter(i=>i.on).length;
+  return `<h2>자동 보정 검토</h2>
+    <p class="count">${on} / ${n}곳 적용 예정</p>
+    <p class="mute">쓸데없이 비뚤거나 구불구불한 곳만 골랐습니다. 깔끔하게 꺾은 곳은 건드리지 않습니다. 체크를 끄면 그 곳은 그대로 둡니다. 지도에서 역이나 선을 눌러도 켜고 끌 수 있습니다.</p>
+    <div class="seg" style="grid-template-columns:1fr 1fr 1fr;margin:10px 0"><button data-rv="all">모두 켜기</button><button data-rv="none">모두 끄기</button><button data-rv="compare" class="${R.compare?'on':''}">${R.compare?'보정 후 보기':'보정 전 보기'}</button></div>
+    <ul class="rvlist">${R.items.map((it,i)=>{const l=itemLabel(it);return `<li><label class="rvrow${it.on?' on':''}${R.focus===i?' focus':''}" data-rvf="${i}"><input type="checkbox" data-rvi="${i}" ${it.on?'checked':''}><span class="rv-k">${l.k}</span><span class="rv-n">${l.n}</span><span class="rv-d${it.big?' warn':''}">${l.d}</span></label></li>`}).join('')}</ul>
+    <div class="acts"><button class="pbtn on" data-rv="apply">선택한 ${on}곳 적용</button><button class="pbtn" data-rv="cancel">취소 (Esc)</button></div>`;
+}
+function renderReviewBar(){
+  const bar=$('#reviewbar');if(!REVIEW){bar.hidden=true;return}
+  const n=REVIEW.items.length,on=REVIEW.items.filter(i=>i.on).length;bar.hidden=false;
+  bar.innerHTML=`<span class="sk-t"><b>자동 보정 검토</b> · ${on}/${n}곳 선택 · ${REVIEW.compare?'지금 <b>보정 전</b> 모습':'회색 점선 = 보정 전'}</span><button data-rv="compare">${REVIEW.compare?'보정 후':'보정 전'} 보기</button>${MOBILE?'<button data-rv="list">목록</button>':''}<button class="go" data-rv="apply">적용</button><button data-rv="cancel">취소</button>`;
+}
+function onReviewClick(e){
+  const b=e.target.closest('[data-rv]');if(!b||!REVIEW)return;const k=b.dataset.rv;
+  if(k==='all'||k==='none'){REVIEW.items.forEach(it=>it.on=k==='all');applyReview();renderProps();renderReviewBar();}
+  else if(k==='compare'){REVIEW.compare=!REVIEW.compare;applyReview();renderProps();renderReviewBar();}
+  else if(k==='apply')finishReview(true);
+  else if(k==='cancel')finishReview(false);
+  else if(k==='list')openSheet('right');
+}
+$('#reviewbar').addEventListener('click',onReviewClick);
+$('#props').addEventListener('click',onReviewClick);
+$('#props').addEventListener('change',e=>{if(e.target.id==='viaHide'){const v=e.target.checked;act(()=>{SS.forEach(id=>{const st=stById(id);if(st&&st.kind==='via')st.viaHide=v;});});return}const i=e.target.dataset?.rvi;if(i!==undefined&&REVIEW)toggleItem(+i,e.target.checked);});
+$('#props').addEventListener('pointerover',e=>{const r=e.target.closest('[data-rvf]');if(r&&REVIEW&&REVIEW.focus!==+r.dataset.rvf){REVIEW.focus=+r.dataset.rvf;renderOverlay();}});
+
+/* ---------- hand sketch ---------- */
+let sketch=[];
+function renderSketch(){
+  const strokes=drag?.type==='sketch'?[...sketch,{pts:drag.pts,line:drag.line}]:sketch,k=view.k;
+  $('#sketchLayer').innerHTML=strokes.map(st=>{const c=okColor(lineById(st.line)?.color||'#333333'),P=st.pts;
+    if(isMarker(P)){const m=centroid(P);return `<circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="${(7/k).toFixed(1)}" fill="#fff" stroke="#1a1a1a" stroke-width="${(2.4/k).toFixed(2)}"/>`}
+    return `<path d="M${P.map(fmt).join('L')}" fill="none" stroke="${c}" stroke-width="${(5/k).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>`}).join('');
+}
+const plen=P=>{let l=0;for(let i=1;i<P.length;i++)l+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);return l};
+const centroid=P=>[P.reduce((a,q)=>a+q[0],0)/P.length,P.reduce((a,q)=>a+q[1],0)/P.length];
+function isMarker(P){
+  // a dot, or a small closed loop, marks a station
+  const xs=P.map(q=>q[0]),ys=P.map(q=>q[1]),d=Math.hypot(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)),L=plen(P);
+  if(d<.6*G)return true;
+  return d<1.3*G&&L>0&&Math.hypot(P[0][0]-P[P.length-1][0],P[0][1]-P[P.length-1][1])<.35*L;
+}
+function rdp(P,eps){if(P.length<3)return P.slice();let idx=0,dm=0;const a=P[0],b=P[P.length-1];
+  for(let i=1;i<P.length-1;i++){const d=distSeg(P[i],a,b);if(d>dm){dm=d;idx=i;}}
+  if(dm<=eps)return [a,b];return [...rdp(P.slice(0,idx+1),eps).slice(0,-1),...rdp(P.slice(idx),eps)];}
+function segX(p1,p2,p3,p4){const d=(p2[0]-p1[0])*(p4[1]-p3[1])-(p2[1]-p1[1])*(p4[0]-p3[0]);if(Math.abs(d)<1e-9)return null;
+  const t=((p3[0]-p1[0])*(p4[1]-p3[1])-(p3[1]-p1[1])*(p4[0]-p3[0]))/d,u=((p3[0]-p1[0])*(p2[1]-p1[1])-(p3[1]-p1[1])*(p2[0]-p1[0]))/d;
+  return t>=0&&t<=1&&u>=0&&u<=1?{t,u,p:[p1[0]+t*(p2[0]-p1[0]),p1[1]+t*(p2[1]-p1[1])]}:null;}
+function projPath(P,p){let best=null;let acc=0;for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,l=Math.sqrt(l2);let t=l2?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2:0;t=Math.max(0,Math.min(1,t));
+  const q=[a[0]+t*dx,a[1]+t*dy],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(!best||d<best.d)best={d,q,s:acc+t*l};acc+=l;}return best}
+function sketchToGraph(strokes){
+  const markers=[],paths=[];
+  for(const st of strokes){if(st.pts.length<1)continue;if(isMarker(st.pts))markers.push({p:centroid(st.pts),used:false});else if(st.line)paths.push({line:st.line,P:rdp(st.pts,.22*G),c:[]});}
+  const R=.6*G;
+  paths.forEach(pa=>{const L=plen(pa.P);pa.c.push({p:pa.P[0],s:0},{p:pa.P[pa.P.length-1],s:L});
+    for(const m of markers){const pr=projPath(pa.P,m.p);if(pr.d<R){pa.c.push({p:pr.q,s:pr.s});m.used=true;}}});
+  // where two drawn lines cross, put a transfer station
+  for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){const A=paths[i].P,B=paths[j].P;let sa=0;
+    for(let x=0;x<A.length-1;x++){let sb=0;const la=Math.hypot(A[x+1][0]-A[x][0],A[x+1][1]-A[x][1]);
+      for(let y=0;y<B.length-1;y++){const lb=Math.hypot(B[y+1][0]-B[y][0],B[y+1][1]-B[y][1]),h=segX(A[x],A[x+1],B[y],B[y+1]);
+        if(h){paths[i].c.push({p:h.p,s:sa+h.t*la});paths[j].c.push({p:h.p,s:sb+h.u*lb});}sb+=lb;}sa+=la;}}
+  // a line drawn with no station marks gets stations at its corners
+  paths.forEach(pa=>{if(pa.c.length<=2&&!markers.some(m=>projPath(pa.P,m.p).d<R)){let acc=0;for(let i=1;i<pa.P.length-1;i++){acc+=Math.hypot(pa.P[i][0]-pa.P[i-1][0],pa.P[i][1]-pa.P[i-1][1]);pa.c.push({p:pa.P[i],s:acc});}}});
+  const G2=[],keyAt=p=>{let k=G2.find(g=>Math.hypot(g.p[0]-p[0],g.p[1]-p[1])<R);if(!k){k={k:'k'+G2.length,p:[...p]};G2.push(k);}return k.k};
+  const lines=paths.map(pa=>{pa.c.sort((a,b)=>a.s-b.s);const seq=[];for(const c of pa.c){const k=keyAt(c.p);if(seq[seq.length-1]!==k)seq.push(k);}return {line:pa.line,seq}});
+  markers.filter(m=>!m.used).forEach(m=>keyAt(m.p));
+  return {stations:G2.map(g=>({k:g.k,x:g.p[0]/G,y:g.p[1]/G,name:''})),lines};
+}
+function addGraph(g){
+  const map={},created=new Set();
+  for(const st of g.stations){const ex=stAtG(st.x,st.y,.45);
+    if(ex){map[st.k]=ex.id;if(st.name&&!ex.name)ex.name=st.name;}
+    else{const id=uid();S.stations.push({id,name:st.name||'',en:st.en||'',x:r3(st.x),y:r3(st.y),lp:'auto',xo:'auto',icons:[]});map[st.k]=id;created.add(id);}}
+  let edges=0;
+  for(const ln of g.lines)for(let i=0;i<ln.seq.length-1;i++){const a=map[ln.seq[i]],b=map[ln.seq[i+1]];
+    if(a&&b&&a!==b&&!hasEdge(a,b,ln.line)){S.edges.push({id:uid(),a,b,line:ln.line,route:'straight',wp:[],dir:0});edges++;}}
+  return {created,edges};
+}
+function convertSketch(){
+  if(!sketch.length)return;
+  const g=sketchToGraph(sketch);if(!g.stations.length){toast('노선으로 읽을 선이 없습니다');return}
+  let r;act(()=>{r=addGraph(g);if(r.created.size)autoStraighten(r.created);sketch=[];SS=new Set(r.created);SE=new Set();});
+  renderSketch();setTool('select');
+  toast(`역 ${r.created.size}개, 구간 ${r.edges}개를 만들고 곧게 폈습니다`);
+  if(MOBILE)openSheet('right');
+}
+let sampleFn=null,sampleImg=false,recBusy=false;
+function renderSketchBar(){
+  const bar=$('#sketchbar');if(REVIEW||(tool!=='sketch'&&!sketch.length)){bar.hidden=true;return}
+  bar.hidden=false;const n=sketch.length,L=lineById(activeLine);
+  bar.innerHTML=`<span class="sk-t">${n?`그린 획 ${n}개 · `:''}${L?`지금 펜: <b>${esc(L.name)}</b> · `:''}역은 점을 콕 찍어 표시</span>`+
+    `<button class="go" data-sk="go" ${n?'':'disabled'}>지도로 만들기</button>`+
+    (sampleFn&&sampleImg?`<button class="ai" data-sk="ai" ${n&&!recBusy?'':'disabled'} title="Claude가 손글씨 역 이름까지 읽습니다">손글씨까지 인식</button><button class="ai" data-sk="photo" ${recBusy?'disabled':''}>사진에서 인식</button>`:'')+
+    `<button data-sk="undo" ${n?'':'disabled'}>한 획 지우기</button><button data-sk="clear" ${n?'':'disabled'}>모두 지우기</button>`;
+}
+$('#sketchbar').addEventListener('click',e=>{const b=e.target.closest('[data-sk]');if(!b)return;const k=b.dataset.sk;
+  if(k==='go')convertSketch();
+  else if(k==='undo'){sketch.pop();renderSketch();renderSketchBar();}
+  else if(k==='clear'){sketch=[];renderSketch();renderSketchBar();}
+  else if(k==='photo')$('#photoFile').click();
+  else if(k==='ai')recognizeSketch();
+});
+document.querySelectorAll('[data-imp]').forEach(b=>b.addEventListener('click',()=>{
+  closeMenus();
+  if(b.dataset.imp==='json'){$('#file').click();return}
+  // image/* lets phones offer the photo library and the camera, not just files
+  if(sampleFn&&sampleImg)$('#photoFile').click();
+  else toast('사진 인식은 Claude 안에서 이 페이지를 열었을 때 쓸 수 있습니다');
+}));
+$('#photoFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)recognizePhoto(f);});
+
+/* ---------- recognition with Claude (handwriting, photos) ---------- */
+const REC_PROMPT=`이 그림은 사람이 손으로 그린 지하철 노선도입니다. 선(노선), 역(점·동그라미·선이 꺾이거나 만나는 곳), 손글씨로 적힌 역 이름을 읽어 주세요.
+JSON 하나로만 답하세요. 형식:
+{"stations":[{"id":"s1","name":"시청","x":0.12,"y":0.40}],"lines":[{"name":"1호선","color":"#0052A4","stations":["s1","s2","s3"]}]}
+규칙:
+- x, y는 그림의 왼쪽 위를 0,0, 오른쪽 아래를 1,1로 둔 역의 위치(소수 3자리).
+- lines[].stations는 선을 따라가는 순서대로. 한 노선이 갈라지면 갈래마다 따로 적어도 됩니다.
+- 여러 노선이 지나는 환승역은 같은 id를 함께 씁니다.
+- name은 손글씨를 읽은 역 이름. 읽을 수 없으면 "". 노선 이름이 적혀 있지 않으면 "".
+- color는 그 선을 그린 펜 색에 가까운 #RRGGBB. 모두 같은 색(예: 검정 펜)이면 노선마다 서로 다른 색을 정해 주세요.
+- 이름 글자는 역이 아니라 이름입니다. 글자를 선이나 역으로 세지 마세요.`;
+const REC_ERR={not_granted:'Claude 사용을 허용하지 않아 인식할 수 없습니다',sampling_disabled:'이 계정에서는 Claude 인식을 쓸 수 없습니다',images_unavailable:'이 화면에서는 이미지를 보낼 수 없습니다',rate_limited:'요청이 많습니다. 잠시 후 다시 해 주세요',image_rejected:'이 사진은 읽을 수 없습니다. 다른 사진을 골라 주세요',refused:'이 그림은 인식할 수 없습니다',invalid_json:'결과를 읽지 못했습니다. 다시 시도해 주세요',session_expired:'다시 로그인해 주세요'};
+function hexRGB(h){h=okColor(h);return [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))}
+function pickLine(name,color,taken){
+  const nm=String(name||'').trim();
+  if(nm){const byName=S.lines.find(l=>l.name===nm||l.short===nm||l.name.replace(/\s/g,'')===nm.replace(/\s/g,''));if(byName)return byName.id;}
+  const c=hexRGB(color);let best=null,bd=70;
+  for(const l of S.lines){if(taken.has(l.id))continue;const d=Math.hypot(...hexRGB(l.color).map((v,i)=>v-c[i]));if(d<bd){bd=d;best=l;}}
+  if(best)return best.id;
+  const id='L'+uid(),n=S.lines.length+1;S.lines.push({id,name:nm||`노선 ${n}`,short:(nm||String(n)).replace(/호선$/,'').slice(0,4)||String(n),color:okColor(color)==='#888888'?hslHex(Math.floor(Math.random()*360)):okColor(color)});return id;
+}
+function graphFromRecognition(data,box){
+  // box: where the picture sits on the map, in grid units {x,y,w,h}
+  if(!data||!Array.isArray(data.stations)||!Array.isArray(data.lines))throw new Error('형식');
+  const stations=data.stations.filter(s=>s&&fin(s.x)&&fin(s.y)).slice(0,400).map((s,i)=>({k:String(s.id??('s'+i)),name:String(s.name??'').slice(0,40),
+    x:box.x+Math.min(1,Math.max(0,+s.x))*box.w,y:box.y+Math.min(1,Math.max(0,+s.y))*box.h}));
+  const keys=new Set(stations.map(s=>s.k)),taken=new Set(),lines=[];
+  for(const ln of data.lines.slice(0,40)){if(!ln||!Array.isArray(ln.stations))continue;const seq=ln.stations.map(String).filter(k=>keys.has(k));if(seq.length<2)continue;
+    const line=pickLine(ln.name,String(ln.color||''),taken);taken.add(line);lines.push({line,seq});}
+  return {stations,lines};
+}
+function placeBox(ar){
+  // put recognised maps beside what is already drawn (or in view when the map is empty)
+  const w=Math.max(10,Math.min(32,(svg.getBoundingClientRect().width/view.k)/G*.8)),h=w*ar;
+  if(!S.stations.length){const r=svg.getBoundingClientRect(),cx=(view.x+r.width/view.k/2)/G,cy=(view.y+r.height/view.k/2)/G;return {x:cx-w/2,y:cy-h/2,w,h}}
+  const xs=S.stations.map(s=>s.x),ys=S.stations.map(s=>s.y);return {x:Math.max(...xs)+4,y:Math.min(...ys),w,h};
+}
+function recModal(title){
+  const ctl=new AbortController();
+  openModal(title,`<div class="rec"><p style="margin:0" id="recMsg">Claude가 그림을 읽고 있습니다. 보통 20초-1분쯤 걸립니다.</p><div class="bar"><i></i></div></div>`,[['멈추기',()=>{ctl.abort();closeModal();}]]);
+  return ctl;
+}
+async function runRecognition(blob,ar,box,title){
+  if(recBusy||!sampleFn)return;recBusy=true;renderSketchBar();const ctl=recModal(title);
+  try{
+    const data=await sampleFn.json(REC_PROMPT,{images:[blob],signal:ctl.signal,modelTier:'default',cache:false});
+    closeModal();
+    const g=graphFromRecognition(data,box||placeBox(ar));
+    if(!g.stations.length||!g.lines.length){toast('그림에서 노선을 찾지 못했습니다');return false}
+    let r;act(()=>{r=addGraph(g);if(r.created.size)autoStraighten(r.created);SS=new Set(r.created);SE=new Set();});
+    fit();toast(`역 ${r.created.size}개, 구간 ${r.edges}개를 인식해 곧게 폈습니다${g.stations.some(s=>s.name)?' (이름 포함)':''}`);
+    return true;
+  }catch(e){
+    closeModal();if(e?.code==='cancelled')return false;
+    if(['not_granted','sampling_disabled','images_unavailable','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sampleImg=false;}
+    toast(REC_ERR[e?.code]||'인식하지 못했습니다. 잠시 후 다시 해 주세요');return false;
+  }finally{recBusy=false;renderSketchBar();}
+}
+function toJpeg(src,maxSide){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{const sc=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight)),cv=document.createElement('canvas');
+  cv.width=Math.max(1,Math.round(img.naturalWidth*sc));cv.height=Math.max(1,Math.round(img.naturalHeight*sc));const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(img,0,0,cv.width,cv.height);
+  cv.toBlob(b=>b?res({blob:b,ar:cv.height/cv.width}):rej(new Error('이미지')),'image/jpeg',.9);};img.onerror=()=>rej(new Error('이미지'));img.src=src;});}
+async function recognizePhoto(file){
+  const url=URL.createObjectURL(file);
+  try{const {blob,ar}=await toJpeg(url,1800);await runRecognition(blob,ar,null,'사진에서 노선 인식');}
+  catch(e){toast('사진을 열지 못했습니다. 다른 사진을 골라 주세요');}
+  finally{URL.revokeObjectURL(url);}
+}
+async function recognizeSketch(){
+  // render the strokes (with any handwritten names) to an image, then let Claude read it; results land where you drew
+  if(!sketch.length)return;const all=sketch.flatMap(s=>s.pts),xs=all.map(q=>q[0]),ys=all.map(q=>q[1]),pad=20;
+  const x0=Math.min(...xs)-pad,y0=Math.min(...ys)-pad,w=Math.max(...xs)-x0+pad,h=Math.max(...ys)-y0+pad,sc=Math.min(3,1600/Math.max(w,h));
+  const cv=document.createElement('canvas');cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);
+  c.lineCap='round';c.lineJoin='round';
+  for(const st of sketch){c.strokeStyle=okColor(lineById(st.line)?.color||'#222222');c.lineWidth=Math.max(3,5*sc/Math.max(1,view.k));c.beginPath();st.pts.forEach((q,i)=>{const X=(q[0]-x0)*sc,Y=(q[1]-y0)*sc;i?c.lineTo(X,Y):c.moveTo(X,Y);});
+    if(st.pts.length===1){c.arc((st.pts[0][0]-x0)*sc,(st.pts[0][1]-y0)*sc,4*sc,0,7);c.fillStyle=c.strokeStyle;c.fill();}c.stroke();}
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  const ok=await runRecognition(blob,h/w,{x:x0/G,y:y0/G,w:w/G,h:h/G},'손그림 인식');
+  if(ok){sketch=[];renderSketch();setTool('select');}
+}
+
+/* ---------- boot ---------- */
+$('#icondefs').innerHTML=ICON_DEFS;
+try{const raw=localStorage.getItem(KEY);if(raw){const o=JSON.parse(raw);S=normalize(o.S);activeLine=o.activeLine;}}catch(e){}
+try{BGSRC=localStorage.getItem(BGKEY)||null;}catch(e){}
+if(!S)S=sample();
+if(!lineById(activeLine))activeLine=S.lines[1]?.id||S.lines[0]?.id||null;
+renderAll();
+new ResizeObserver(()=>setVB()).observe(stage);
+requestAnimationFrame(()=>{setVB();fit();});
+try{window.claude?.use?.('downloads')?.then(d=>{downloads=d}).catch(()=>{})}catch(e){}
+try{window.claude?.use?.('sample')?.then(async f=>{sampleFn=f;if(f){const l=await f.limits().catch(()=>null);sampleImg=!!l?.images;renderSketchBar();}}).catch(()=>{})}catch(e){}
+}
+</script>
+</body>
+</html>
