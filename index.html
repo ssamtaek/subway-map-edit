@@ -57,6 +57,7 @@ h2{font-size:13px;font-weight:700;margin:0 0 10px;color:var(--mute)}
 label{display:grid;gap:4px;font-size:12px;color:var(--mute);margin-bottom:10px}
 input[type=text],input:not([type]),select{height:38px;border:1px solid var(--rule);border-radius:8px;padding:0 10px;background:var(--panel);font-size:15px;color:var(--ink)}
 .seg.zseg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:8px}.zseg button{font-size:12px}
+.expchk{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;border-bottom:1px solid #eee;margin-bottom:4px;white-space:nowrap}
 .swatches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin:4px 0 8px}
 .swatches button{aspect-ratio:1;min-height:30px;border-radius:8px;border:1px solid rgba(0,0,0,.18);background:var(--c);padding:0;position:relative}
 .swatches button.used::after{content:'';position:absolute;right:3px;bottom:3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
@@ -303,6 +304,7 @@ summary.btn.on{background:#E6186C;color:#fff}
     <details class="menu" id="expMenu">
       <summary class="btn"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2v9M4.5 7.5L8 11l3.5-3.5M2 11v3h12v-3" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl-t">내보내기</span></summary>
       <div class="pop">
+        <label class="chk expchk"><input type="checkbox" id="expLegend" checked>아래에 노선 정보(범례) 넣기</label>
         <button class="btn" data-exp="pdf">PDF 고화질 (글자 선택 가능)</button>
         <button class="btn" data-exp="png">PNG 이미지 (고해상도)</button>
         <button class="btn" data-exp="jpg">JPG 이미지</button>
@@ -431,7 +433,7 @@ let COARSE=MOBILE||matchMedia('(pointer: coarse)').matches, addMode=false, hintC
 
 /* ---------- state ---------- */
 const TPLS=['auto','1x1','2x1','3x1','1x2','2x2','3x2'];
-function defCfg(){return {width:7,radius:0.9,route:'oct1',grid:true,snap:false,frame:{on:false,size:4,x:0,y:0,cols:4,rows:3},viewTpl:'auto'}}
+function defCfg(){return {legendExport:true,width:7,radius:0.9,route:'oct1',grid:true,snap:false,frame:{on:false,size:4,x:0,y:0,cols:4,rows:3},viewTpl:'auto'}}
 const DEFAULT_MAP={"app":"subway-map-editor","version":2,"lines":[{"id":"L1","name":"1호선","short":"1","color":"#0052A4"},{"id":"L2","name":"2호선","short":"2","color":"#00A84D"},{"id":"L3","name":"3호선","short":"3","color":"#EF7C1C"},{"id":"L4","name":"4호선","short":"4","color":"#00A5DE"},{"id":"L5","name":"5호선","short":"5","color":"#996CAC"},{"id":"L6","name":"6호선","short":"6","color":"#CD7C2F"},{"id":"L7","name":"7호선","short":"7","color":"#747F00"},{"id":"L8","name":"8호선","short":"8","color":"#E6186C"},{"id":"L9","name":"9호선","short":"9","color":"#BDB092"},{"id":"L10","name":"경전철","short":"LRT","color":"#D4003B"},{"id":"L11","name":"수인분당선","short":"수인분당","color":"#FABE00"},{"id":"L12","name":"경의중앙선","short":"경의중앙","color":"#77C4A3"},{"id":"L13","name":"공항철도","short":"공항","color":"#0090D2"}],"stations":[{"id":"0elzhv7","name":"공단역","en":"","x":38.594,"y":6.83,"lp":"NE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"jugg71h","name":"중앙역","en":"","x":41.51,"y":7.399,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2"],"icons":["train"]},{"id":"97kziv8","name":"신도시역","en":"","x":42.902,"y":8.319,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"y1suyj2","name":"우메지마역","en":"","x":42.93,"y":3.839,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"vv0vqc4","name":"동부해안역","en":"","x":45.623,"y":5.598,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2","L1"],"icons":["train"]},{"id":"uhjssys","name":"남부해협역","en":"","x":44.392,"y":10.927,"lp":"NW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train","ship"]},{"id":"k9oigvy","name":"신우메지마역","en":"","x":43.986,"y":4.974,"lp":"SW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"6g27unm","name":"남천역","en":"","x":43.986,"y":7.977,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"z1x3rv1","name":"북천역","en":"","x":43.986,"y":6.664,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"famxeiv","name":"공항역","en":"","x":40.186,"y":10.834,"lp":"E","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["air","train"]}],"edges":[{"id":"9l27awt","a":"0elzhv7","b":"y1suyj2","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"pb6vk2h","a":"y1suyj2","b":"vv0vqc4","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"9ec8a97","a":"vv0vqc4","b":"uhjssys","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"sfks158","a":"uhjssys","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"vlz3tz4","a":"0elzhv7","b":"jugg71h","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"bgh71mk","a":"jugg71h","b":"97kziv8","line":"L2","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"c07klo2","a":"97kziv8","b":"vv0vqc4","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"as0k3mp","a":"k9oigvy","b":"6g27unm","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"mulze6w","a":"vv0vqc4","b":"jugg71h","line":"L3","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"56ughh8","a":"0elzhv7","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651]},{"id":"vm7wlzo","a":"jugg71h","b":"famxeiv","line":"L3","route":"ortho1","wp":[],"dir":0,"arc":null}],"cfg":{"width":7,"radius":0.9,"route":"oct1","grid":true,"snap":false},"bg":null};
 function sample(){return normalize(JSON.parse(JSON.stringify(DEFAULT_MAP)))}
 function normalize(o){
@@ -443,7 +445,7 @@ function normalize(o){
   const cfg=Object.assign(defCfg(),o.cfg||{});
   cfg.width=Math.min(14,Math.max(3,+cfg.width||7));cfg.radius=Math.min(3,Math.max(0,+cfg.radius||0));cfg.grid=cfg.grid!==false;cfg.snap=cfg.snap===true;
   if(!ROUTES.some(r=>r.k===cfg.route)||cfg.route==='free')cfg.route='oct1';
-  if(!TPLS.includes(cfg.viewTpl))cfg.viewTpl='auto';
+  if(!TPLS.includes(cfg.viewTpl))cfg.viewTpl='auto';cfg.legendExport=cfg.legendExport!==false;
   {const f=Object.assign(defCfg().frame,cfg.frame||{});cfg.frame={on:!!f.on,size:Math.min(40,Math.max(.5,+f.size||4)),x:fin(f.x)?+f.x:0,y:fin(f.y)?+f.y:0,cols:Math.min(60,Math.max(1,Math.round(+f.cols)||1)),rows:Math.min(60,Math.max(1,Math.round(+f.rows)||1))};}
   let bg=null;const b=o.bg;
   if(b&&['x','y','w0','h0','scale','opacity'].every(k=>fin(b[k])))bg={x:+b.x,y:+b.y,w0:Math.max(1,+b.w0),h0:Math.max(1,+b.h0),scale:Math.min(8,Math.max(.05,+b.scale)),opacity:Math.min(1,Math.max(0,+b.opacity)),show:b.show!==false,exp:!!b.exp};
@@ -641,6 +643,7 @@ function labelSVG(s,L,exp){
   if(!s.name&&!s.en&&!L.ic.length)return '';
   const halo='stroke="#fff" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke"';
   let o=`<g class="lbl"${exp?'':` data-k="lbl" data-id="${esc(s.id)}"`}>`;
+  if(!exp&&s.lp==='free'){const b=L.box;o+=`<rect x="${(b[0]-2).toFixed(1)}" y="${(b[1]-2).toFixed(1)}" width="${(b[2]-b[0]+4).toFixed(1)}" height="${(b[3]-b[1]+4).toFixed(1)}" rx="3" fill="none" stroke="#e5484d" stroke-width="1.6"/>`;}
   const TX=(x,y,anchor,fs,fw,fill,str,extra='')=>{const base=`x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="${fs}"${extra}`;
     if(exp==='pdf'){const fam=fw>=900?' font-family="NanumGothicXB"':'';return `<text ${base}${fam} font-weight="${fw}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round">${str}</text><text ${base}${fam} font-weight="${fw}" fill="${fill}">${str}</text>`}
     return `<text ${base} font-weight="${fw}" fill="${fill}" ${halo}>${str}</text>`};
@@ -1216,7 +1219,7 @@ function renderProps(){
       <label>역 이름<input id="psName" data-live value="${esc(s.name)}" placeholder="예: 시청"></label>
       <label>영문 이름<input id="psEn" data-live value="${esc(s.en)}" placeholder="예: City Hall"></label>
       <div class="lab">이름 위치 · 지금 ${s.lp==='free'?'임의 위치':DIRS[s.lp]?'직접 지정':'자동'}</div>${lpGrid(s.lp==='free'?'free':DIRS[s.lp]?s.lp:'auto')}
-      <p class="mute">기본은 ‘자동’이라 선과 다른 이름을 피해 놓입니다. 마음에 안 들면 방향을 누르거나, 선택 도구로 이름을 잡고 원하는 곳에 끌어 두세요(임의 위치). PC에서는 Shift를 누른 채 끌면 8방향에 맞춰집니다.</p>
+      <p class="mute">기본은 ‘자동’이라 선과 다른 이름을 피해 놓입니다. 마음에 안 들면 방향을 누르세요. 이름을 원하는 곳에 직접 두려면 ‘임의 위치’를 누른 뒤 선택 도구로 이름을 끌면 됩니다. 임의 위치인 이름에는 화면에서만 빨간 테두리가 보이고, 저장·인쇄할 때는 나오지 않습니다.</p>
       <div class="lab">이름 방향</div>${loSeg(s.lo||'h')}
       ${s.kind==='via'&&ls.length>1?`<div class="lab">지나가는 노선 차선 순서 · ${Array.isArray(s.dots)&&s.dots.length?'직접 지정':'자동 (교차하지 않게)'}</div>
       <p class="mute" style="margin:0 0 6px">위에서부터 ${laneAxis(s)[0]>.5?'왼쪽 → 오른쪽':'위 → 아래'} 차선입니다. 순서를 바꾸면 이 분기점 앞뒤로 나란히 달리는 노선의 자리가 바뀝니다.</p>
@@ -1491,6 +1494,7 @@ window.addEventListener('pointermove',e=>{
   const p=evPt(e);
   switch(drag.type){
     case 'viewSt':case 'viewLbl':{if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)break;
+      if(drag.type==='viewLbl'&&stById(drag.id)?.lp!=='free'){if(!drag.moved){drag.moved=true;drag.noop=true;toast('이름을 옮기려면 전체 보기에서 그 역의 ‘임의 위치’를 먼저 눌러 주세요');}break}
       const V=(S.views||={})[VIEW]||={pos:{},lbl:{}};V.pos||={};V.lbl||={};
       if(drag.type==='viewSt'){drag.moved=true;const q=[drag.o0[0]+(p[0]-drag.p0[0])/G,drag.o0[1]+(p[1]-drag.p0[1])/G],sn=e.shiftKey?.05:.5;V.pos[drag.id]=[Math.round(q[0]/sn)*sn,Math.round(q[1]/sn)*sn];}
       else{if(!drag.moved){drag.moved=true;if(!drag.o0){const L=labelGeom({...stById(drag.id),x:LAY.pos[drag.id][0],y:LAY.pos[drag.id][1],lp:LAY.lp[drag.id],lo:'h'},EXT[drag.id]||[6,6],LPRES[drag.id]||'N',false),b=L.box,cx=LAY.pos[drag.id][0]*G,cy=LAY.pos[drag.id][1]*G;drag.o0=[(b[0]+b[2])/2-cx,(b[1]+b[3])/2-cy];}}
@@ -1523,7 +1527,9 @@ window.addEventListener('pointermove',e=>{
       if(String(to)!==String(drag.to)){drag.to=to;drag.cands=to?lineOptions(drag):null;}renderOverlay();break}
     case 'sketch':{const q=drag.pts[drag.pts.length-1];if(Math.hypot(p[0]-q[0],p[1]-q[1])*view.k>=2){drag.pts.push(p);renderSketch();}break}
     case 'label':{if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)break;const st=stById(drag.id);
-      if(!drag.moved){drag.moved=true;if(!e.shiftKey){freeAtCurrent(st);drag.o0=[st.lpx,st.lpy];}}
+      // a name only moves once its station was set to '임의 위치'; otherwise a drag does nothing, so names are never moved by accident
+      if(st.lp!=='free'){if(!drag.moved){drag.moved=true;toast('이름을 옮기려면 역 정보에서 ‘임의 위치’를 먼저 눌러 주세요');}break}
+      if(!drag.moved){drag.moved=true;if(!e.shiftKey)drag.o0=[st.lpx,st.lpy];}
       if(!e.shiftKey&&drag.o0){st.lp='free';st.lpx=Math.round((drag.o0[0]+p[0]-drag.p0[0])*10)/10;st.lpy=Math.round((drag.o0[1]+p[1]-drag.p0[1])*10)/10;render();break}
       const dx=p[0]-st.x*G,dy=p[1]-st.y*G;if(Math.hypot(dx,dy)<4)break;
       const dir=['E','SE','S','SW','W','NW','N','NE'][((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8];if(st.lp!==dir){st.lp=dir;render();}break}
@@ -1533,7 +1539,7 @@ function onUp(e){
   if(drag?.type==='pinch'||drag?.type==='dead')return;
   if(!drag||(drag.pid!==undefined&&e.pointerId!==drag.pid))return;
   const d=drag;drag=null;GUIDES=[];svg.classList.remove('panning');
-  if(d.type==='viewSt'||d.type==='viewLbl'){if(d.moved){pushUndo(d.pre);save();}render();return}
+  if(d.type==='viewSt'||d.type==='viewLbl'){if(d.moved&&!d.noop){pushUndo(d.pre);save();}render();return}
   if(d.dismiss){if(d.pre&&JSON.stringify(S)!==d.pre){S=JSON.parse(d.pre);fixRefs();}renderAll();return}
   const before=new Set(S.stations.map(s=>s.id));
   if(d.type==='sketch'){if(d.pts.length)sketch.push({pts:d.pts,line:d.line});renderSketch();renderSketchBar();return}
@@ -1732,6 +1738,8 @@ document.addEventListener('pointerdown',e=>{if(chooserState&&!e.target.closest('
 $('#settingsBtn').onclick=()=>{clearSel();renderAll();openSheet('right');};
 document.querySelectorAll('.sh-done').forEach(b=>b.addEventListener('click',closeSheets));
 $('#backdrop').addEventListener('pointerdown',e=>{e.preventDefault();if(performance.now()-sheetOpenedAt>400)closeSheets();});
+$('#expLegend').addEventListener('change',e=>{S.cfg.legendExport=e.target.checked;save();});
+$('#expMenu').addEventListener('toggle',()=>{const c=$('#expLegend');if(c)c.checked=S.cfg.legendExport!==false;});
 $('#tplbar').addEventListener('click',e=>{const b=e.target.closest('[data-tpl]');if(!b)return;act(()=>{S.cfg.viewTpl=b.dataset.tpl});fit();
   toast(b.dataset.tpl==='auto'?'정리 규칙대로 배치합니다':`액자 ${b.dataset.tpl.replace('x','×')}칸에 맞춰 배치했습니다 · 내보내기 → 아이템 액자용 PNG로 저장할 수 있습니다`);});
 $('#viewbar').addEventListener('click',e=>{if(e.target.closest('[data-viewreset]')){act(()=>{delete S.views[VIEW]});toast('정리 배치로 되돌렸습니다');return}
@@ -1861,6 +1869,7 @@ function exportSVG(mode){
     items+=`<rect x="${ix}" y="${iy}" width="${bw}" height="24" rx="12" fill="${okColor(l.color)}"/><text x="${ix+bw/2}" y="${iy+16.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${esc(s)}</text><text x="${ix+bw+8}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">${esc(l.name)}</text>`;});
   if(oneway){const [ix,iy]=place(30+8+5*12.5+20);items+=`<g transform="translate(${ix} ${iy+5})"><path d="M2 7H28" stroke="#555" stroke-width="7" stroke-linecap="round"/><path d="M12 3.5L16 7L12 10.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g><text x="${ix+38}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">일방향 운행</text>`;}
   for(const i of ICONS.filter(i=>S.stations.some(s=>iconsOf(s).includes(i.k)))){const [ix,iy]=place(i.w+8+tw(i.label,12.5)+20);items+=`<use href="#ic-${i.k}" x="${ix}" y="${iy+5}" width="${i.w}" height="14"/><text x="${ix+i.w+8}" y="${iy+16.5}" font-size="12.5" font-weight="500" fill="#222">${esc(i.label)}</text>`;}
+  if(S.cfg.legendExport===false)items='';
   const legH=items?(row+1)*32+16:0,h=by2-by+pad*2+legH,legY=by2+pad*1.5;
   const pdf=mode==='pdf',b=build(pdf?'pdf':true),defs=pdf?ICON_DEFS.replace(/Arial, Helvetica, sans-serif/g,'helvetica'):ICON_DEFS;
   let str=`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="${x} ${y} ${w} ${h}" font-family="${pdf?'NanumGothic':FONT}"><defs>${defs}</defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>${img}${b.edges}${b.arrows}${b.sts}${b.lbls}<g transform="translate(0 ${legY})">${items}</g></svg>`;
