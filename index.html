@@ -574,8 +574,9 @@ function edgePath(e,off){
   if(e.route==='free'&&e.wp.length){const C=ctrlPts(e);if(shA)C[0]=addv(C[0],shA);if(shB)C[C.length-1]=addv(C[C.length-1],shB);p=catmull(C);if(rev)p.reverse();p=offsetPoly(dedupe(p),off);return 'M'+p.map(fmt).join('L');}
   if(e.route==='arc'){p=arcPts(e);if(shA)p[0]=addv(p[0],shA);if(shB)p[p.length-1]=addv(p[p.length-1],shB);if(rev)p.reverse();p=offsetPoly(dedupe(p),off);return 'M'+p.map(fmt).join('L');}
   if(OVL[e.id]){let q=OVL[e.id].map(v=>[...v]);if(rev)q.reverse();q=attachEnd(dedupe(q),shA);q=attachEnd(q.reverse(),shB).reverse();if(rev)q.reverse();return roundPath(dedupe(q),S.cfg.radius*G);}
-  p=dedupe(octPts(W(stById(e.a)),W(stById(e.b)),e.route));
-  p=attachEnd(p,shA);p=attachEnd(p.reverse(),shB).reverse();
+  // the route is worked out from each line's own dot in the transfer capsule, not the station's centre,
+  // so the line bends where the route bends and runs straight into its dot (no extra kink right before the station)
+  p=dedupe(octPts(shA?addv(W(stById(e.a)),shA):W(stById(e.a)),shB?addv(W(stById(e.b)),shB):W(stById(e.b)),e.route));
   if(rev)p.reverse();
   return roundPath(offsetPoly(dedupe(p),off),S.cfg.radius*G);
 }
