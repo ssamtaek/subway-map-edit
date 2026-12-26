@@ -56,6 +56,7 @@ h2{font-size:13px;font-weight:700;margin:0 0 10px;color:var(--mute)}
 .lab{font-size:12px;color:var(--mute);margin:14px 0 6px}
 label{display:grid;gap:4px;font-size:12px;color:var(--mute);margin-bottom:10px}
 input[type=text],input:not([type]),select{height:38px;border:1px solid var(--rule);border-radius:8px;padding:0 10px;background:var(--panel);font-size:15px;color:var(--ink)}
+.seg.zseg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:8px}.zseg button{font-size:12px}
 .swatches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin:4px 0 8px}
 .swatches button{aspect-ratio:1;min-height:30px;border-radius:8px;border:1px solid rgba(0,0,0,.18);background:var(--c);padding:0;position:relative}
 .swatches button.used::after{content:'';position:absolute;right:3px;bottom:3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
@@ -120,7 +121,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .legend{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px 12px;max-width:calc(100% - 210px);background:rgb(255 255 255/.92);border:1px solid #e3e6ea;border-radius:10px;padding:8px 10px;color:#1a1a1a;font-size:12px;font-weight:500}
 .legend:empty{display:none}
 .viewbar{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:4px;max-width:calc(100% - 230px);overflow-x:auto;background:rgb(255 255 255/.95);border:1px solid #e3e6ea;border-radius:12px;padding:4px 6px;color:#1a1a1a;scrollbar-width:none}
-.viewbar:empty{display:none}.viewbar .vlab{flex:none;font-size:12px;color:#666;padding:0 4px;white-space:nowrap}
+.viewbar:empty,.tplbar:empty{display:none}
+.tplbar{position:absolute;left:12px;bottom:62px;display:flex;align-items:center;gap:4px;max-width:calc(100% - 100px);overflow-x:auto;background:rgb(255 255 255/.95);border:1px solid #e3e6ea;border-radius:12px;padding:4px 6px;color:#1a1a1a;scrollbar-width:none}
+.tplbar .vlab.warn{color:#c2161c;font-weight:700}
+.tplbar .vlab{flex:none;font-size:12px;color:#666;padding:0 4px;white-space:nowrap}
+.tplbar button{flex:none;min-width:44px;height:34px;border:0;border-radius:9px;background:none;font:600 13px/1 inherit;color:#1a1a1a;padding:0 8px}
+.tplbar button.on{background:#e9edf3;box-shadow:inset 0 0 0 2px #1a1a1a}
+.stage:has(.tplbar:not(:empty)) .legend{bottom:112px}
+[data-mode=mobile] .tplbar{bottom:calc(122px + env(safe-area-inset-bottom));max-width:calc(100% - 24px)}
+[data-mode=mobile] .tplbar button{height:40px}.viewbar .vlab{flex:none;font-size:12px;color:#666;padding:0 4px;white-space:nowrap}
 .viewbar button{flex:none;min-width:40px;height:36px;border:0;border-radius:9px;background:none;font:600 13px/1 inherit;color:#1a1a1a;display:grid;place-items:center;padding:0 6px}
 .viewbar button.vreset{font-size:12px;padding:0 10px;border:1px solid #d5d9de;white-space:nowrap}
 .viewbar button.on{background:#e9edf3;box-shadow:inset 0 0 0 2px #1a1a1a}
@@ -340,6 +349,7 @@ summary.btn.on{background:#E6186C;color:#fff}
   <button class="linechip" id="lineChip" aria-label="그리는 노선 바꾸기"></button>
   <div class="legend" id="legend"></div>
   <div class="viewbar" id="viewbar"></div>
+  <div class="tplbar" id="tplbar"></div>
   <div class="zoom"><button id="zOut" aria-label="축소">−</button><span id="zLbl">100%</span><button id="zIn" aria-label="확대">+</button><button id="fit">화면 맞춤</button></div>
   <input id="nameEd" class="name-ed" hidden placeholder="역 이름" aria-label="역 이름">
 </main>
@@ -420,18 +430,20 @@ let REVIEW=null; // open auto-fix review (before/after with per-item choice)
 let COARSE=MOBILE||matchMedia('(pointer: coarse)').matches, addMode=false, hintClosed=false, sheetNew=false, newQueue=[], newIdx=0, newTotal=0, sheetOpenedAt=0, touchCount=0;
 
 /* ---------- state ---------- */
-function defCfg(){return {width:7,radius:0.9,route:'oct1',grid:true,snap:false,frame:{on:false,size:4,x:0,y:0,cols:4,rows:3}}}
+const TPLS=['auto','1x1','2x1','3x1','1x2','2x2','3x2'];
+function defCfg(){return {width:7,radius:0.9,route:'oct1',grid:true,snap:false,frame:{on:false,size:4,x:0,y:0,cols:4,rows:3},viewTpl:'auto'}}
 const DEFAULT_MAP={"app":"subway-map-editor","version":2,"lines":[{"id":"L1","name":"1호선","short":"1","color":"#0052A4"},{"id":"L2","name":"2호선","short":"2","color":"#00A84D"},{"id":"L3","name":"3호선","short":"3","color":"#EF7C1C"},{"id":"L4","name":"4호선","short":"4","color":"#00A5DE"},{"id":"L5","name":"5호선","short":"5","color":"#996CAC"},{"id":"L6","name":"6호선","short":"6","color":"#CD7C2F"},{"id":"L7","name":"7호선","short":"7","color":"#747F00"},{"id":"L8","name":"8호선","short":"8","color":"#E6186C"},{"id":"L9","name":"9호선","short":"9","color":"#BDB092"},{"id":"L10","name":"경전철","short":"LRT","color":"#D4003B"},{"id":"L11","name":"수인분당선","short":"수인분당","color":"#FABE00"},{"id":"L12","name":"경의중앙선","short":"경의중앙","color":"#77C4A3"},{"id":"L13","name":"공항철도","short":"공항","color":"#0090D2"}],"stations":[{"id":"0elzhv7","name":"공단역","en":"","x":38.594,"y":6.83,"lp":"NE","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"jugg71h","name":"중앙역","en":"","x":41.51,"y":7.399,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2"],"icons":["train"]},{"id":"97kziv8","name":"신도시역","en":"","x":42.902,"y":8.319,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"y1suyj2","name":"우메지마역","en":"","x":42.93,"y":3.839,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train"]},{"id":"vv0vqc4","name":"동부해안역","en":"","x":45.623,"y":5.598,"lp":"S","kind":"stop","viaHide":false,"xo":"auto","dots":["L3","L2","L1"],"icons":["train"]},{"id":"uhjssys","name":"남부해협역","en":"","x":44.392,"y":10.927,"lp":"NW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["train","ship"]},{"id":"k9oigvy","name":"신우메지마역","en":"","x":43.986,"y":4.974,"lp":"SW","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"6g27unm","name":"남천역","en":"","x":43.986,"y":7.977,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"z1x3rv1","name":"북천역","en":"","x":43.986,"y":6.664,"lp":"W","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["lrt"]},{"id":"famxeiv","name":"공항역","en":"","x":40.186,"y":10.834,"lp":"E","kind":"stop","viaHide":false,"xo":"auto","dots":null,"icons":["air","train"]}],"edges":[{"id":"9l27awt","a":"0elzhv7","b":"y1suyj2","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"pb6vk2h","a":"y1suyj2","b":"vv0vqc4","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"9ec8a97","a":"vv0vqc4","b":"uhjssys","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"sfks158","a":"uhjssys","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651],"arcFlip":false},{"id":"vlz3tz4","a":"0elzhv7","b":"jugg71h","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"bgh71mk","a":"jugg71h","b":"97kziv8","line":"L2","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"c07klo2","a":"97kziv8","b":"vv0vqc4","line":"L2","route":"ortho1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"as0k3mp","a":"k9oigvy","b":"6g27unm","line":"L10","route":"oct1","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"mulze6w","a":"vv0vqc4","b":"jugg71h","line":"L3","route":"ortho2","wp":[],"dir":0,"arc":null,"arcFlip":false},{"id":"56ughh8","a":"0elzhv7","b":"famxeiv","line":"L1","route":"arc","wp":[],"dir":0,"arc":[42.361,7.651]},{"id":"vm7wlzo","a":"jugg71h","b":"famxeiv","line":"L3","route":"ortho1","wp":[],"dir":0,"arc":null}],"cfg":{"width":7,"radius":0.9,"route":"oct1","grid":true,"snap":false},"bg":null};
 function sample(){return normalize(JSON.parse(JSON.stringify(DEFAULT_MAP)))}
 function normalize(o){
   if(!o||!Array.isArray(o.lines)||!Array.isArray(o.stations)||!Array.isArray(o.edges)) throw new Error('형식이 맞지 않습니다');
-  const lines=o.lines.map(l=>({id:String(l.id),name:String(l.name??''),short:String(l.short??'').slice(0,8),color:okColor(String(l.color))}));
+  const lines=o.lines.map(l=>({id:String(l.id),name:String(l.name??''),short:String(l.short??'').slice(0,8),color:okColor(String(l.color)),z:fin(l.z)?+l.z:0}));
   const stations=o.stations.filter(s=>fin(s.x)&&fin(s.y)).map(s=>({id:String(s.id),name:String(s.name??''),en:String(s.en??''),x:Math.round(+s.x*1000)/1000,y:Math.round(+s.y*1000)/1000,lp:DIRS[s.lp]||s.lp==='free'?s.lp:'auto',lpx:fin(s.lpx)?Math.round(+s.lpx*10)/10:0,lpy:fin(s.lpy)?Math.round(+s.lpy*10)/10:0,kind:s.kind==='via'?'via':'stop',viaHide:!!s.viaHide,xo:['h','v'].includes(s.xo)?s.xo:'auto',dots:Array.isArray(s.dots)?s.dots.map(String).slice(0,12):null,lo:['v','ne','se'].includes(s.lo)?s.lo:'h',icons:Array.isArray(s.icons)?[...new Set(s.icons.map(String).map(k=>k==='srt'?'lrt':k))].filter(k=>ICONS.some(i=>i.k===k)):[]}));
   const sid=new Set(stations.map(s=>s.id)), lid=new Set(lines.map(l=>l.id));
   const edges=o.edges.filter(e=>sid.has(String(e.a))&&sid.has(String(e.b))&&lid.has(String(e.line))&&e.a!==e.b).map(e=>({id:String(e.id||uid()),a:String(e.a),b:String(e.b),line:String(e.line),route:ROUTES.some(r=>r.k===e.route)?e.route:'oct1',wp:Array.isArray(e.wp)?e.wp.filter(p=>Array.isArray(p)&&fin(p[0])&&fin(p[1])).map(p=>[+p[0],+p[1]]):[],dir:[1,-1].includes(+e.dir)?+e.dir:0,arc:Array.isArray(e.arc)&&fin(e.arc[0])&&fin(e.arc[1])?[+e.arc[0],+e.arc[1]]:null,arcFlip:!!e.arcFlip}));
   const cfg=Object.assign(defCfg(),o.cfg||{});
   cfg.width=Math.min(14,Math.max(3,+cfg.width||7));cfg.radius=Math.min(3,Math.max(0,+cfg.radius||0));cfg.grid=cfg.grid!==false;cfg.snap=cfg.snap===true;
   if(!ROUTES.some(r=>r.k===cfg.route)||cfg.route==='free')cfg.route='oct1';
+  if(!TPLS.includes(cfg.viewTpl))cfg.viewTpl='auto';
   {const f=Object.assign(defCfg().frame,cfg.frame||{});cfg.frame={on:!!f.on,size:Math.min(40,Math.max(.5,+f.size||4)),x:fin(f.x)?+f.x:0,y:fin(f.y)?+f.y:0,cols:Math.min(60,Math.max(1,Math.round(+f.cols)||1)),rows:Math.min(60,Math.max(1,Math.round(+f.rows)||1))};}
   let bg=null;const b=o.bg;
   if(b&&['x','y','w0','h0','scale','opacity'].every(k=>fin(b[k])))bg={x:+b.x,y:+b.y,w0:Math.max(1,+b.w0),h0:Math.max(1,+b.h0),scale:Math.min(8,Math.max(.05,+b.scale)),opacity:Math.min(1,Math.max(0,+b.opacity)),show:b.show!==false,exp:!!b.exp};
@@ -891,16 +903,26 @@ function build(exp){
   const xf={};for(const sid in at){if(at[sid].size<2||!at[sid].has(VIEW))continue;const st=stById(sid),ls=[...at[sid]].sort((a,b)=>idx[a]-idx[b]);
     const ord0=DOTS[sid]&&DOTS[sid].length===ls.length&&ls.every(l=>DOTS[sid].includes(l))?DOTS[sid]:Array.isArray(st.dots)&&st.dots.length?[...st.dots.filter(l=>ls.includes(l)),...ls.filter(l=>!st.dots.includes(l))]:ls;xf[sid]=[VIEW,...ord0.filter(l=>l!==VIEW)];}
   const S0=S,lay=lineLayout(VIEW);LAY=lay;
-  S={...S0,edges:S0.edges.filter(e=>e.line===VIEW).map(e=>({...e,route:lay.route[e.id]||'straight',wp:[],arc:null})),
+  S={...S0,edges:S0.edges.filter(e=>e.line===VIEW).map(e=>({...e,route:lay.route[e.id]||'straight',wp:[],arc:lay.route[e.id]==='arc'?lay.arcs[e.id]:null,arcFlip:false})),
     stations:S0.stations.filter(s=>lay.pos[s.id]).map(s=>({...s,x:lay.pos[s.id][0],y:lay.pos[s.id][1],lp:lay.lp[s.id]||'auto',lo:'h',lpx:lay.lpo[s.id]?.[0]??0,lpy:lay.lpo[s.id]?.[1]??0}))};XF=xf;
   try{return buildCore(exp)}finally{S=S0;XF=null;}
 }
 // Lay one line out as a tidy strip map (like the single-line maps on a platform):
 // a loop becomes a rounded rectangle, anything else a straight trunk, and branches stick out at right angles, stations evenly spaced.
+function viewTpl(){const t=S.cfg.viewTpl;if(!t||t==='auto')return null;const [c,r]=t.split('x').map(Number);return {cols:c,rows:r,size:S.cfg.frame.size}}
+function viewFrame(){const T=VIEW&&lineById(VIEW)&&S.edges.some(e=>e.line===VIEW)?viewTpl():null;return T&&LAY?.fsz?{on:true,size:LAY.fsz,x:0,y:0,cols:T.cols,rows:T.rows}:null}
+function badgeSVG(L,cx,cy,r,big){const t=String(L.short||L.name||'').slice(0,4),fs=(t.length>2?r*.78:t.length>1?r*.95:r*1.15),w=Math.max(r*2,tw(t,fs)+r*.9);
+  const shape=w>r*2+.5?`<rect x="${(cx-w/2).toFixed(1)}" y="${(cy-r).toFixed(1)}" width="${w.toFixed(1)}" height="${(2*r).toFixed(1)}" rx="${r.toFixed(1)}" fill="${okColor(L.color)}"/>`:`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${okColor(L.color)}"/>`;
+  return shape+`<text x="${cx.toFixed(1)}" y="${(cy+fs*.36).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="800" fill="#fff">${esc(t)}</text>`}
+function zOrder(){return S.lines.map((l,i)=>[l,i]).sort((a,b)=>((a[0].z||0)-(b[0].z||0))||(a[1]-b[1])).map(x=>x[0])}
+function zControl(L){const o=zOrder().filter(l=>l===L||S.edges.some(e=>e.line===l.id)),i=o.indexOf(L),n=o.length;
+  return `<div class="lab">겹칠 때 순서 · 지금 위에서 ${n-i}번째</div><div class="seg zseg"><button data-z="bottom" title="맨 아래로">맨 아래</button><button data-z="down" title="한 칸 아래로">아래로</button><button data-z="up" title="한 칸 위로">위로</button><button data-z="top" title="맨 위로">맨 위</button></div>`}
+function zMove(id,cmd){const o=zOrder(),i=o.findIndex(l=>l.id===id);if(i<0)return;const [L]=o.splice(i,1);
+  const j=cmd==='top'?o.length:cmd==='bottom'?0:cmd==='up'?Math.min(o.length,i+1):Math.max(0,i-1);o.splice(j,0,L);o.forEach((l,k)=>l.z=k);}
 function lineLayout(lid){
   const es=S.edges.filter(e=>e.line===lid),adj={};
   for(const e of es){if(e.a===e.b)continue;(adj[e.a]||=new Set()).add(e.b);(adj[e.b]||=new Set()).add(e.a);}
-  const nodes=Object.keys(adj),pos={},lp={},st=id=>stById(id);
+  const nodes=Object.keys(adj),pos={},lp={},arcs={},st=id=>stById(id);let fsz=0;
   const maxW=Math.max(0,...nodes.map(id=>tw(st(id).name,12.5)));
   const longestFrom=(start,blocked)=>{const prev={[start]:null},q=[start];let last=start;
     while(q.length){const u=q.shift();last=u;for(const v of adj[u])if(!(v in prev)&&!blocked.has(v)){prev[v]=u;q.push(v);}}
@@ -920,23 +942,40 @@ function lineLayout(lid){
       while(true){const nx=[...adj[cur]].find(v=>core.has(v)&&!vis.has(v));if(!nx)break;order.push(nx);vis.add(nx);cur=nx;}
       if(order.length===core.size&&adj[cur].has(start))cyc=order;}
     const y0=oy;
+    const T=viewTpl(),M=1.3;
     if(cyc){
       // keep the loop running the same way round as on the full map, starting near its top-left
       const P=cyc.map(id=>W(st(id)));let ar=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];ar+=a[0]*b[1]-b[0]*a[1];}
       if(ar<0)cyc.reverse();let si=0,bs=Infinity;cyc.forEach((id,i)=>{const v=st(id).x+st(id).y;if(v<bs){bs=v;si=i;}});cyc=[...cyc.slice(si),...cyc.slice(0,si)];
-      const n=cyc.length,D=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2)),Pm=n*D,H=Math.max(D,Math.round(Pm/8/D)*D),Wd=Pm/2-H;
+      const n=cyc.length;let D=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2)),Pm=n*D,H=Math.max(D,Math.round(Pm/8/D)*D),Wd=Pm/2-H,ox=0,oy2=0;
+      // with a frame template the loop is stretched to fill the frames, stations spread evenly round it
+      if(T){const A=T.cols/T.rows;Pm=n*D;Wd=Pm/2*A/(1+A);H=Pm/2-Wd;if(H<D){H=D;Wd=Pm/2-H;}ox=M;oy2=M;fsz=Math.max((Wd+2*M)/T.cols,(H+2*M)/T.rows);
+        const ex=(fsz*T.cols-(Wd+2*M))/2,ey=(fsz*T.rows-(H+2*M))/2;ox+=ex;oy2+=ey;}
       cyc.forEach((id,i)=>{let d=i*D,x,y,l;
         if(d<=Wd){x=d;y=0;l='N';}else if(d<=Wd+H){x=Wd;y=d-Wd;l='E';}else if(d<=2*Wd+H){x=Wd-(d-Wd-H);y=H;l='S';}else{x=0;y=H-(d-2*Wd-H);l='W';}
-        pos[id]=[x,y0+y];lp[id]=l;used.add(id);});
-      const out=id=>{const [x,y]=pos[id];return y<=y0+1e-6?[0,-1]:y>=y0+H-1e-6?[0,1]:x<=1e-6?[-1,0]:[1,0];};
+        pos[id]=[x+ox,y0+y+oy2];lp[id]=l;used.add(id);});
+      const out=id=>{const [x,y]=pos[id];return y<=y0+oy2+1e-6?[0,-1]:y>=y0+oy2+H-1e-6?[0,1]:x<=ox+1e-6?[-1,0]:[1,0];};
       for(const id of cyc)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,out(id),D,1);}
     }else{
       const a=longestFrom(comp[0],new Set()),trunk=longestFrom(a[a.length-1],new Set());
-      const D=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2));
+      const Dl=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2)),n=trunk.length;
       // follow the full map's left-to-right direction
       if(st(trunk[0]).x>st(trunk[trunk.length-1]).x)trunk.reverse();
-      trunk.forEach((id,i)=>{pos[id]=[i*D,y0];lp[id]='N';used.add(id);});
-      let side=1;for(const id of trunk)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,[0,side],D,1);side=-side;}
+      // a long line folds back on itself row by row (a U-turn at the ends), like the long lines on station maps.
+      // With a frame template, the number of rows is chosen so the line fills the frames.
+      let Rw=1,per=n,D=Dl,Dy=4.5,mx=0,top=y0;
+      if(T){
+        // the template fixes the shape (frames across x down): fold into as many rows as makes the line's shape closest to it,
+        // then size the frames to hold it
+        const A=T.cols/T.rows;Dy=3.6;let best=null;
+        for(let r=1;r<=Math.max(1,Math.min(n,15));r++){const p=Math.ceil(n/r),w=(p-1)*Dl+2*M+(r>1?Dy:0),h=(r-1)*Dy+2*M+1,sc=Math.abs(Math.log((w/h)/A));if(!best||sc<best.sc-1e-9)best={r,p,w,h,sc};}
+        Rw=best.r;per=best.p;D=Dl;fsz=Math.max(best.w/T.cols,best.h/T.rows);
+        mx=(fsz*T.cols-best.w)/2+M+(Rw>1?Dy/2:0);top=y0+(fsz*T.rows-best.h)/2+M+.6;}
+      else if(n>12){Rw=Math.ceil(n/10);per=Math.ceil(n/Rw);}
+      trunk.forEach((id,i)=>{const r=Math.floor(i/per),j=i%per,jj=r%2?per-1-j:j;pos[id]=[mx+jj*D,top+r*Dy];lp[id]='N';used.add(id);});
+      for(let i=per-1;i<n-1;i+=per){const a=trunk[i],b=trunk[i+1],e=es.find(x=>(x.a===a&&x.b===b)||(x.a===b&&x.b===a));if(!e)continue;
+        const r=Math.floor(i/per),outw=r%2?-1:1;arcs[e.id]=[pos[a][0]-outw*.02,(pos[a][1]+pos[b][1])/2];}
+      let side=Rw>1?-1:1;for(const id of trunk)for(const v of adj[id])if(!used.has(v)){const r=Math.floor(trunk.indexOf(id)/per),sd=Rw>1?(r===0?-1:r===Rw-1?1:side):side;used.add(v);hangFrom(id,v,[0,sd],Math.max(2,Math.min(D,3)),1);side=-side;}
     }
     const ys=comp.filter(id=>pos[id]).map(id=>pos[id][1]);oy=Math.max(...ys)+6;
   }
@@ -944,12 +983,13 @@ function lineLayout(lid){
   const ov=S.views?.[lid]||{},lpo={};for(const id in ov.pos||{})if(pos[id])pos[id]=ov.pos[id];for(const id in ov.lbl||{})if(pos[id]){lp[id]='free';lpo[id]=ov.lbl[id];}
   // straight segments stay straight; a segment that turns a corner bends once at that corner
   const route={};for(const e of es){const A=pos[e.a],B=pos[e.b];if(!A||!B)continue;
+    if(arcs[e.id]&&!ov.pos?.[e.a]&&!ov.pos?.[e.b]){route[e.id]='arc';continue}
     if(Math.abs(A[0]-B[0])<1e-6||Math.abs(A[1]-B[1])<1e-6){route[e.id]='straight';continue}
     if(ov.pos?.[e.a]||ov.pos?.[e.b]){route[e.id]='oct1';continue}
     const la=lp[e.a],lb=lp[e.b],horiz=x=>x==='N'||x==='S';route[e.id]=(horiz(la)&&!horiz(lb))?(e.a<e.b?'ortho1':'ortho1'):'ortho1';
     // ortho1 runs horizontally first from the edge's own start (e.a); flip when the start sits on a vertical side
     if(!horiz(la)&&horiz(lb))route[e.id]='ortho2';}
-  return {pos,lp,route,lpo};
+  return {pos,lp,route,lpo,arcs,fsz};
 }
 function buildCore(exp){
   const rd=Math.max(4.6,S.cfg.width*.8),step=rd*2+2.6,sp=step,groups={},idx={};S.lines.forEach((l,i)=>idx[l.id]=i);
@@ -982,7 +1022,9 @@ function buildCore(exp){
         for(const c of cs){const q=p||c.o;ESH[c.e.id+'|'+s.id]=[q[0]-c.o[0],q[1]-c.o[1]];}}
       continue;
     }
-    if(n===1&&XF&&XF[s.id]){const ord=XF[s.id],k=ord.length,len=(k-1)*step,ld=leaveDir(es[0],s.id),away={N:[0,1],S:[0,-1],E:[-1,0],W:[1,0]}[s.lp],axis=away||(Math.abs(ld[0])>=Math.abs(ld[1])?[0,1]:[1,0]),t0=-len/2+ord.indexOf(ls[0])*step,c=[-axis[0]*t0,-axis[1]*t0],hl=len/2+rd+2.2,hw=rd+2.2;
+    if(n===1&&XF&&XF[s.id]){const away0={N:[0,1],S:[0,-1],E:[-1,0],W:[1,0]}[s.lp]||[0,1],rr=Math.max(rd+1.2,5.5);
+      marks[s.id]={xfer:true,others:XF[s.id].slice(1),away:away0,r:rr};RAD[s.id]=rr+3;EXT[s.id]=[rr+2,rr+2];continue}
+    if(false){const ord=XF[s.id],k=ord.length,len=(k-1)*step,ld=leaveDir(es[0],s.id),away={N:[0,1],S:[0,-1],E:[-1,0],W:[1,0]}[s.lp],axis=away||(Math.abs(ld[0])>=Math.abs(ld[1])?[0,1]:[1,0]),t0=-len/2+ord.indexOf(ls[0])*step,c=[-axis[0]*t0,-axis[1]*t0],hl=len/2+rd+2.2,hw=rd+2.2;
       const hx=Math.abs(c[0])+Math.abs(axis[0])*hl+Math.abs(axis[1])*hw,hy=Math.abs(c[1])+Math.abs(axis[1])*hl+Math.abs(axis[0])*hw;
       marks[s.id]={n:k,order:ord,axis,c,hl,hw,len};RAD[s.id]=Math.max(hx,hy);EXT[s.id]=away?[hw,hw]:[hx,hy];
       ord.forEach((l,i)=>{const t=-len/2+i*step;SHIFT[s.id+'|'+l]=[c[0]+axis[0]*t,c[1]+axis[1]*t];});continue}
@@ -1014,7 +1056,9 @@ function buildCore(exp){
     for(const e of es){const p=SHIFT[s.id+'|'+e.line],o=offVec(e,s.id);ESH[e.id+'|'+s.id]=[p[0]-o[0],p[1]-o[1]];}
   }
   let glow='',edges='',arrows='',hits='',sts='',lbls='';
-  for(const e of S.edges){
+  const zOf={};S.lines.forEach((l,i)=>zOf[l.id]=(l.z||0)*1000+i);
+  // lines with a higher layer are drawn later, so they lie on top where lines cross
+  for(const e of [...S.edges].sort((a,b)=>(zOf[a.line]??0)-(zOf[b.line]??0))){
     const L=lineById(e.line),d=edgePath(e,off[e.id]);
     if(!exp&&SE.has(e.id))glow+=`<path d="${d}" class="glow" stroke-width="${S.cfg.width+12}"/>`;
     edges+=`<path d="${d}" stroke="${okColor(L?.color)}" stroke-width="${S.cfg.width}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -1022,9 +1066,21 @@ function buildCore(exp){
     if(!exp)hits+=`<path d="${d}" class="hit" data-k="edge" data-id="${esc(e.id)}"/>`;
   }
   LPRES=placeLabels();
+  // strip map: a line-number badge beyond each terminus
+  if(XF){const deg={};for(const e of S.edges){deg[e.a]=(deg[e.a]||0)+1;deg[e.b]=(deg[e.b]||0)+1;}
+    for(const s of S.stations){if(deg[s.id]!==1)continue;const e=S.edges.find(x=>x.a===s.id||x.b===s.id),L=lineById(e.line),ld=leaveDir(e,s.id),u=[-ld[0],-ld[1]],[x,y]=W(s),br=Math.max(10,S.cfg.width*1.5),q=[x+u[0]*(G*.75+br),y+u[1]*(G*.75+br)];
+      edges+=`<path d="M${fmt([x,y])}L${fmt(q)}" stroke="${okColor(L.color)}" stroke-width="${S.cfg.width}" stroke-linecap="round"/>`;
+      sts+=badgeSVG(L,q[0],q[1],br,true);}}
   for(const s of S.stations){
     const [x,y]=W(s),m=marks[s.id];
-    if(m.via){if(!m.hide){const cx=x+m.L[0]*m.mid,cy=y+m.L[1]*m.mid,ang=(Math.atan2(m.L[1],m.L[0])*180/Math.PI).toFixed(1),a=m.hw*1.75;
+    if(m.xfer){
+      // the other lines cross the station as short diagonal stubs, each ending in its line number
+      const cand=[[-1,1],[1,1],[-1,-1],[1,-1]].map(v=>[v[0]/Math.SQRT2,v[1]/Math.SQRT2]),d=cand.sort((a,b)=>(b[0]*m.away[0]+b[1]*m.away[1]-b[0]*.01)-(a[0]*m.away[0]+a[1]*m.away[1]-a[0]*.01))[0],pp=[-d[1],d[0]],k=m.others.length,Ls=m.r*2.6+6,sw=Math.max(3,S.cfg.width*.75),gap=sw*1.15;
+      m.others.forEach((lid,j)=>{const L=lineById(lid);if(!L)return;const o=(j-(k-1)/2)*gap,a=[x-d[0]*m.r*1.6+pp[0]*o,y-d[1]*m.r*1.6+pp[1]*o],b=[x+d[0]*Ls+pp[0]*o,y+d[1]*Ls+pp[1]*o];
+        sts+=`<path d="M${fmt(a)}L${fmt(b)}" stroke="${okColor(L.color)}" stroke-width="${sw.toFixed(1)}" stroke-linecap="round"/>`;});
+      m.others.forEach((lid,j)=>{const L=lineById(lid);if(!L)return;const o=(j-(k-1)/2)*Math.max(gap,15),br=7.5,c=[x+d[0]*(Ls+br+2)+pp[0]*o,y+d[1]*(Ls+br+2)+pp[1]*o];sts+=badgeSVG(L,c[0],c[1],br,false);});
+      sts+=`<circle cx="${x}" cy="${y}" r="${m.r.toFixed(1)}" fill="#fff" stroke="#1a1a1a" stroke-width="2.8"/>`;}
+    else if(m.via){if(!m.hide){const cx=x+m.L[0]*m.mid,cy=y+m.L[1]*m.mid,ang=(Math.atan2(m.L[1],m.L[0])*180/Math.PI).toFixed(1),a=m.hw*1.75;
       sts+=`<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${ang})"><rect x="${(-m.hl).toFixed(1)}" y="${(-m.hw).toFixed(1)}" width="${(2*m.hl).toFixed(1)}" height="${(2*m.hw).toFixed(1)}" rx="${m.hw.toFixed(1)}" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/><use href="#ic-fork" x="${(-a/2).toFixed(1)}" y="${(-a/2).toFixed(1)}" width="${a.toFixed(1)}" height="${a.toFixed(1)}"/></g>`;}}
     else if(m.n===0)sts+=`<circle cx="${x}" cy="${y}" r="4.5" fill="#fff" stroke="#9aa0a6" stroke-width="2"/>`;
     else if(m.n===1){const v=DSH[s.id]||[0,0];sts+=`<circle cx="${(x+v[0]).toFixed(1)}" cy="${(y+v[1]).toFixed(1)}" r="${m.r.toFixed(1)}" fill="#fff"/>`;}
@@ -1097,7 +1153,7 @@ function frameSection(){const {f,line,text,cell,maxSize}=frameStats(),ok=v=>v?''
     <span${ok(line>=3)}>선 굵기 ≈ ${line.toFixed(1)}픽셀${line<3?' · 너무 가늚(3 이상 권장)':''}</span><br>
     <span${ok(text>=8)}>역 이름 글자 ≈ ${text.toFixed(1)}픽셀${text<8?' · 읽기 어려움(8 이상 권장)':''}</span></div>
     <p class="mute">지도 한 장은 128×128 블록(픽셀)입니다. 역 이름을 읽을 수 있게 하려면 한 칸을 격자 ${maxSize}칸 이하로 두세요. 칸 수를 줄이면 그림이 커져 액자가 많이 필요합니다. ‘내보내기 → 아이템 액자용 PNG’로 액자 칸에 딱 맞춘 그림을 저장할 수 있습니다.</p>`:''}`}
-function renderFrames(){const g=$('#frames');if(!g)return;const f=S.cfg.frame;if(!f.on){g.innerHTML='';return}
+function renderFrames(){const g=$('#frames');if(!g)return;const f=viewFrame()||(VIEW&&lineById(VIEW)?{on:false}:S.cfg.frame);if(!f.on){g.innerHTML='';return}
   const cs=f.size*G,x0=f.x*G,y0=f.y*G,sw=(1.6/view.k).toFixed(2),fs=(11/view.k).toFixed(1);let o=`<rect x="${x0}" y="${y0}" width="${f.cols*cs}" height="${f.rows*cs}" fill="none" stroke="#e5484d" stroke-width="${(2.4/view.k).toFixed(2)}"/>`;
   for(let i=1;i<f.cols;i++)o+=`<line x1="${x0+i*cs}" y1="${y0}" x2="${x0+i*cs}" y2="${y0+f.rows*cs}" stroke="#e5484d" stroke-width="${sw}" stroke-dasharray="${(6/view.k).toFixed(1)} ${(4/view.k).toFixed(1)}"/>`;
   for(let j=1;j<f.rows;j++)o+=`<line x1="${x0}" y1="${y0+j*cs}" x2="${x0+f.cols*cs}" y2="${y0+j*cs}" stroke="#e5484d" stroke-width="${sw}" stroke-dasharray="${(6/view.k).toFixed(1)} ${(4/view.k).toFixed(1)}"/>`;
@@ -1107,7 +1163,7 @@ function renderFrames(){const g=$('#frames');if(!g)return;const f=S.cfg.frame;if
 function fitFrames(){const f=S.cfg.frame;let bb;try{bb=$('#content').getBBox()}catch(e){return}if(!bb.width){toast('먼저 노선도를 그려 주세요');return}
   const cs=f.size*G,pad=G*.5;f.cols=Math.min(60,Math.max(1,Math.ceil((bb.width+pad*2)/cs)));f.rows=Math.min(60,Math.max(1,Math.ceil((bb.height+pad*2)/cs)));
   f.x=Math.round(((bb.x+bb.width/2)-f.cols*cs/2)/G*100)/100;f.y=Math.round(((bb.y+bb.height/2)-f.rows*cs/2)/G*100)/100;}
-function exportFramePNG(){const f=S.cfg.frame;if(!f.on){toast('설정에서 아이템 액자 격자를 먼저 켜 주세요');return}
+function exportFramePNG(){const f=viewFrame()||S.cfg.frame;if(!f.on){toast(VIEW?'위쪽 액자 템플릿에서 칸 수를 먼저 골라 주세요':'설정에서 아이템 액자 격자를 먼저 켜 주세요');return}
   const cs=f.size*G,x=f.x*G,y=f.y*G,w=f.cols*cs,h=f.rows*cs,b=build(true);
   const str=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}" font-family="${FONT}"><defs>${ICON_DEFS}</defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>${b.edges}${b.arrows}${b.sts}${b.lbls}</svg>`;render();
   const url=URL.createObjectURL(new Blob([str],{type:'image/svg+xml'})),img=new Image();
@@ -1116,6 +1172,7 @@ function exportFramePNG(){const f=S.cfg.frame;if(!f.on){toast('설정에서 아�
   img.onerror=()=>toast('이미지를 만들지 못했습니다');img.src=url;}
 function renderViewbar(){
   const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id)),vb=$('#viewbar');if(!vb)return;
+  const tb=$('#tplbar');if(tb)tb.innerHTML=VIEW&&used.some(l=>l.id===VIEW)?`<span class="vlab">액자 템플릿</span>`+TPLS.map(t=>`<button data-tpl="${t}" class="${S.cfg.viewTpl===t?'on':''}" title="${t==='auto'?'정리 규칙대로 (12역이 넘으면 꺾음)':'아이템 액자 가로 '+t.split('x')[0]+'칸 × 세로 '+t.split('x')[1]+'칸에 맞춤'}">${t==='auto'?'자동':t.replace('x','×')}</button>`).join('')+(()=>{const f=viewFrame();if(!f)return '';const px=12.5*128/(f.size*G);return `<span class="vlab${px<8?' warn':''}">지도 글자 ≈ ${px.toFixed(1)}픽셀${px<8?' · 읽기 어려움':''}</span>`})():'';
   if(VIEW&&!used.some(l=>l.id===VIEW))VIEW=null;
   vb.innerHTML=used.length<2?'':`<span class="vlab">노선별 보기</span><button data-view="" class="${VIEW?'':'on'}">전체</button>`+used.map(l=>`<button data-view="${esc(l.id)}" class="${VIEW===l.id?'on':''}" title="${esc(l.name)}만 보기">${badge(l)}</button>`).join('')+(VIEW&&S.views?.[VIEW]?'<button data-viewreset="1" class="vreset" title="이 노선에서 직접 옮긴 역·이름을 모두 정리 배치로 되돌립니다">정리 배치로</button>':'');
 }
@@ -1133,6 +1190,7 @@ function renderLineEdit(){
     <div class="lab">색 · 마인크래프트 콘크리트${concreteName(L.color)?` <b>${concreteName(L.color)}</b>`:' (직접 고른 색)'}</div>
     <div class="swatches">${CONCRETE.map(([n,c])=>{const on=L.color.toLowerCase()===c.toLowerCase(),who=S.lines.find(x=>x.id!==L.id&&x.color.toLowerCase()===c.toLowerCase());return `<button data-sw="${c}" class="${on?'on':''}${who?' used':''}" style="--c:${c}" title="${n}${who?' · '+esc(who.name)+'에서 사용 중':''}" aria-label="${n}"></button>`}).join('')}</div>
     <label class="cust"><span>다른 색 직접 고르기</span><input type="color" id="leColor" data-live value="${okColor(L.color)}"></label>
+    ${zControl(L)}
     <button class="pbtn" id="leSnap" style="width:100%;margin-bottom:6px" title="모든 노선을 가장 가까운 콘크리트 색으로 바꿉니다. 겹치지 않게 나눕니다">모든 노선 콘크리트 색으로</button>
     <button class="pbtn" id="leRound" style="width:100%;margin-bottom:6px" title="이 노선의 역을 원 위에 놓고 구간을 원호로 잇습니다">원형으로 만들기 (순환선)</button>
     <button class="pbtn danger" id="leDel" style="width:100%">이 노선 삭제</button></div>`
@@ -1268,6 +1326,7 @@ function zoomAt(k2,cx,cy){
 function fit(){
   const r=svg.getBoundingClientRect();let bb=null;try{bb=$('#content').getBBox()}catch(e){}
   if(!bb||!S.stations.length){view={x:-r.width/2+G*10,y:-r.height/2+G*8,k:1};setVB();return}
+  {const f=viewFrame();if(f&&bb){const x0=Math.min(bb.x,f.x*G),y0=Math.min(bb.y,f.y*G),x1=Math.max(bb.x+bb.width,(f.x+f.cols*f.size)*G),y1=Math.max(bb.y+bb.height,(f.y+f.rows*f.size)*G);bb={x:x0,y:y0,width:x1-x0,height:y1-y0};}}
   const pad=70,k=Math.min(2,Math.max(.2,Math.min(r.width/(bb.width+pad*2),r.height/(bb.height+pad*2))));
   view.k=k;view.x=bb.x+bb.width/2-r.width/k/2;view.y=bb.y+bb.height/2-r.height/k/2;setVB();renderOverlay();
 }
@@ -1673,6 +1732,8 @@ document.addEventListener('pointerdown',e=>{if(chooserState&&!e.target.closest('
 $('#settingsBtn').onclick=()=>{clearSel();renderAll();openSheet('right');};
 document.querySelectorAll('.sh-done').forEach(b=>b.addEventListener('click',closeSheets));
 $('#backdrop').addEventListener('pointerdown',e=>{e.preventDefault();if(performance.now()-sheetOpenedAt>400)closeSheets();});
+$('#tplbar').addEventListener('click',e=>{const b=e.target.closest('[data-tpl]');if(!b)return;act(()=>{S.cfg.viewTpl=b.dataset.tpl});fit();
+  toast(b.dataset.tpl==='auto'?'정리 규칙대로 배치합니다':`액자 ${b.dataset.tpl.replace('x','×')}칸에 맞춰 배치했습니다 · 내보내기 → 아이템 액자용 PNG로 저장할 수 있습니다`);});
 $('#viewbar').addEventListener('click',e=>{if(e.target.closest('[data-viewreset]')){act(()=>{delete S.views[VIEW]});toast('정리 배치로 되돌렸습니다');return}
   const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view||null;VIEW=VIEW===v?null:v;SS.clear();SE.clear();renderAll();fit();
   const L=VIEW&&lineById(VIEW);toast(L?`${L.name}만 정리해 보는 중입니다 · 역과 이름을 끌어 이 노선도만 따로 고칠 수 있습니다`:'전체 노선을 봅니다');});
@@ -1700,6 +1761,7 @@ document.addEventListener('input',e=>{
 $('#left').addEventListener('click',e=>{
   const row=e.target.closest('.lrow');
   if(row){activeLine=row.dataset.line;if(tool!=='draw')setTool('draw');renderLines();renderLineEdit();renderLineChip();renderOverlay();save();if(MOBILE)closeSheets();return}
+  const zb=e.target.closest('[data-z]');if(zb&&activeLine){act(()=>zMove(activeLine,zb.dataset.z));return}
   const sw=e.target.closest('[data-sw]');if(sw){const L=lineById(activeLine);if(L)act(()=>{L.color=sw.dataset.sw});return}
   if(e.target.id==='leSnap'){act(()=>snapAllLines());toast('모든 노선을 콘크리트 색으로 맞췄습니다');return}
   if(e.target.id==='leRound'){makeRound(activeLine);return}
