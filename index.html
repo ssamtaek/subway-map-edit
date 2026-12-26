@@ -122,6 +122,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .viewbar{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:4px;max-width:calc(100% - 230px);overflow-x:auto;background:rgb(255 255 255/.95);border:1px solid #e3e6ea;border-radius:12px;padding:4px 6px;color:#1a1a1a;scrollbar-width:none}
 .viewbar:empty{display:none}.viewbar .vlab{flex:none;font-size:12px;color:#666;padding:0 4px;white-space:nowrap}
 .viewbar button{flex:none;min-width:40px;height:36px;border:0;border-radius:9px;background:none;font:600 13px/1 inherit;color:#1a1a1a;display:grid;place-items:center;padding:0 6px}
+.viewbar button.vreset{font-size:12px;padding:0 10px;border:1px solid #d5d9de;white-space:nowrap}
 .viewbar button.on{background:#e9edf3;box-shadow:inset 0 0 0 2px #1a1a1a}
 .viewbar:not(:empty)~.zoom{}
 .stage:has(.viewbar:not(:empty)) .legend{bottom:62px}
@@ -434,7 +435,10 @@ function normalize(o){
   {const f=Object.assign(defCfg().frame,cfg.frame||{});cfg.frame={on:!!f.on,size:Math.min(40,Math.max(.5,+f.size||4)),x:fin(f.x)?+f.x:0,y:fin(f.y)?+f.y:0,cols:Math.min(60,Math.max(1,Math.round(+f.cols)||1)),rows:Math.min(60,Math.max(1,Math.round(+f.rows)||1))};}
   let bg=null;const b=o.bg;
   if(b&&['x','y','w0','h0','scale','opacity'].every(k=>fin(b[k])))bg={x:+b.x,y:+b.y,w0:Math.max(1,+b.w0),h0:Math.max(1,+b.h0),scale:Math.min(8,Math.max(.05,+b.scale)),opacity:Math.min(1,Math.max(0,+b.opacity)),show:b.show!==false,exp:!!b.exp};
-  return {lines,stations,edges,cfg,bg};
+  const views={};if(o.views&&typeof o.views==='object')for(const lid in o.views){if(!lines.some(l=>l.id===lid))continue;const v=o.views[lid]||{},pos={},lbl={},ok=a=>Array.isArray(a)&&a.length===2&&fin(a[0])&&fin(a[1]);
+    for(const k in v.pos||{})if(ok(v.pos[k]))pos[k]=[+v.pos[k][0],+v.pos[k][1]];for(const k in v.lbl||{})if(ok(v.lbl[k]))lbl[k]=[+v.lbl[k][0],+v.lbl[k][1]];
+    if(Object.keys(pos).length||Object.keys(lbl).length)views[lid]={pos,lbl};}
+  return {lines,stations,edges,cfg,bg,views};
 }
 const stById=id=>S.stations.find(s=>s.id===id);
 const lineById=id=>S.lines.find(l=>l.id===id);
@@ -878,17 +882,17 @@ function bundleOffsets(g,off,sp){
   const zero=anchors.length===1?ord.indexOf(anchors[0]):(n-1)/2;
   ord.forEach((i,k)=>{off[i.e.id]=(k-zero)*sp;});
 }
-let VIEW=null,XF=null;
+let VIEW=null,XF=null,LAY=null;
 // Per-line view: draw only one line (like a single-line map on a platform). Transfer stations keep their capsule with every line's dot.
 function build(exp){
   if(!VIEW||!lineById(VIEW)||!S.edges.some(e=>e.line===VIEW))return buildCore(exp);
   const idx={};S.lines.forEach((l,i)=>idx[l.id]=i);const at={},any=new Set();
   for(const e of S.edges)for(const sid of [e.a,e.b]){(at[sid]||=new Set()).add(e.line);any.add(sid);}
   const xf={};for(const sid in at){if(at[sid].size<2||!at[sid].has(VIEW))continue;const st=stById(sid),ls=[...at[sid]].sort((a,b)=>idx[a]-idx[b]);
-    const ord=DOTS[sid]&&DOTS[sid].length===ls.length&&ls.every(l=>DOTS[sid].includes(l))?DOTS[sid]:Array.isArray(st.dots)&&st.dots.length?[...st.dots.filter(l=>ls.includes(l)),...ls.filter(l=>!st.dots.includes(l))]:ls;xf[sid]=ord;}
-  const S0=S,lay=lineLayout(VIEW);
+    const ord0=DOTS[sid]&&DOTS[sid].length===ls.length&&ls.every(l=>DOTS[sid].includes(l))?DOTS[sid]:Array.isArray(st.dots)&&st.dots.length?[...st.dots.filter(l=>ls.includes(l)),...ls.filter(l=>!st.dots.includes(l))]:ls;xf[sid]=[VIEW,...ord0.filter(l=>l!==VIEW)];}
+  const S0=S,lay=lineLayout(VIEW);LAY=lay;
   S={...S0,edges:S0.edges.filter(e=>e.line===VIEW).map(e=>({...e,route:lay.route[e.id]||'straight',wp:[],arc:null})),
-    stations:S0.stations.filter(s=>lay.pos[s.id]).map(s=>({...s,x:lay.pos[s.id][0],y:lay.pos[s.id][1],lp:lay.lp[s.id]||'auto',lo:'h'}))};XF=xf;
+    stations:S0.stations.filter(s=>lay.pos[s.id]).map(s=>({...s,x:lay.pos[s.id][0],y:lay.pos[s.id][1],lp:lay.lp[s.id]||'auto',lo:'h',lpx:lay.lpo[s.id]?.[0]??0,lpy:lay.lpo[s.id]?.[1]??0}))};XF=xf;
   try{return buildCore(exp)}finally{S=S0;XF=null;}
 }
 // Lay one line out as a tidy strip map (like the single-line maps on a platform):
@@ -897,7 +901,7 @@ function lineLayout(lid){
   const es=S.edges.filter(e=>e.line===lid),adj={};
   for(const e of es){if(e.a===e.b)continue;(adj[e.a]||=new Set()).add(e.b);(adj[e.b]||=new Set()).add(e.a);}
   const nodes=Object.keys(adj),pos={},lp={},st=id=>stById(id);
-  const maxW=Math.max(0,...nodes.map(id=>tw(st(id).name,15.5)+(iconsOf(st(id)).length?0:0)));
+  const maxW=Math.max(0,...nodes.map(id=>tw(st(id).name,12.5)));
   const longestFrom=(start,blocked)=>{const prev={[start]:null},q=[start];let last=start;
     while(q.length){const u=q.shift();last=u;for(const v of adj[u])if(!(v in prev)&&!blocked.has(v)){prev[v]=u;q.push(v);}}
     const path=[];for(let u=last;u!==null;u=prev[u])path.unshift(u);return path;};
@@ -920,7 +924,7 @@ function lineLayout(lid){
       // keep the loop running the same way round as on the full map, starting near its top-left
       const P=cyc.map(id=>W(st(id)));let ar=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];ar+=a[0]*b[1]-b[0]*a[1];}
       if(ar<0)cyc.reverse();let si=0,bs=Infinity;cyc.forEach((id,i)=>{const v=st(id).x+st(id).y;if(v<bs){bs=v;si=i;}});cyc=[...cyc.slice(si),...cyc.slice(0,si)];
-      const n=cyc.length,D=Math.min(4.5,Math.max(2,Math.ceil((maxW+14)/G*2)/2)),Pm=n*D,H=Math.max(D,Math.round(Pm/8/D)*D),Wd=Pm/2-H;
+      const n=cyc.length,D=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2)),Pm=n*D,H=Math.max(D,Math.round(Pm/8/D)*D),Wd=Pm/2-H;
       cyc.forEach((id,i)=>{let d=i*D,x,y,l;
         if(d<=Wd){x=d;y=0;l='N';}else if(d<=Wd+H){x=Wd;y=d-Wd;l='E';}else if(d<=2*Wd+H){x=Wd-(d-Wd-H);y=H;l='S';}else{x=0;y=H-(d-2*Wd-H);l='W';}
         pos[id]=[x,y0+y];lp[id]=l;used.add(id);});
@@ -928,21 +932,24 @@ function lineLayout(lid){
       for(const id of cyc)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,out(id),D,1);}
     }else{
       const a=longestFrom(comp[0],new Set()),trunk=longestFrom(a[a.length-1],new Set());
-      const D=Math.min(4,Math.max(2,Math.ceil((maxW+14)/(2*G)*2)/2));
+      const D=Math.min(5,Math.max(2,Math.ceil((maxW+16)/G*2)/2));
       // follow the full map's left-to-right direction
       if(st(trunk[0]).x>st(trunk[trunk.length-1]).x)trunk.reverse();
-      trunk.forEach((id,i)=>{pos[id]=[i*D,y0];lp[id]=i%2?'S':'N';used.add(id);});
+      trunk.forEach((id,i)=>{pos[id]=[i*D,y0];lp[id]='N';used.add(id);});
       let side=1;for(const id of trunk)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,[0,side],D,1);side=-side;}
     }
     const ys=comp.filter(id=>pos[id]).map(id=>pos[id][1]);oy=Math.max(...ys)+6;
   }
+  // the user's own touches in this line's view win over the automatic layout
+  const ov=S.views?.[lid]||{},lpo={};for(const id in ov.pos||{})if(pos[id])pos[id]=ov.pos[id];for(const id in ov.lbl||{})if(pos[id]){lp[id]='free';lpo[id]=ov.lbl[id];}
   // straight segments stay straight; a segment that turns a corner bends once at that corner
   const route={};for(const e of es){const A=pos[e.a],B=pos[e.b];if(!A||!B)continue;
     if(Math.abs(A[0]-B[0])<1e-6||Math.abs(A[1]-B[1])<1e-6){route[e.id]='straight';continue}
+    if(ov.pos?.[e.a]||ov.pos?.[e.b]){route[e.id]='oct1';continue}
     const la=lp[e.a],lb=lp[e.b],horiz=x=>x==='N'||x==='S';route[e.id]=(horiz(la)&&!horiz(lb))?(e.a<e.b?'ortho1':'ortho1'):'ortho1';
     // ortho1 runs horizontally first from the edge's own start (e.a); flip when the start sits on a vertical side
     if(!horiz(la)&&horiz(lb))route[e.id]='ortho2';}
-  return {pos,lp,route};
+  return {pos,lp,route,lpo};
 }
 function buildCore(exp){
   const rd=Math.max(4.6,S.cfg.width*.8),step=rd*2+2.6,sp=step,groups={},idx={};S.lines.forEach((l,i)=>idx[l.id]=i);
@@ -975,11 +982,11 @@ function buildCore(exp){
         for(const c of cs){const q=p||c.o;ESH[c.e.id+'|'+s.id]=[q[0]-c.o[0],q[1]-c.o[1]];}}
       continue;
     }
-    if(n===1&&XF&&XF[s.id]){const ord=XF[s.id],k=ord.length,len=(k-1)*step,ld=leaveDir(es[0],s.id),axis=Math.abs(ld[0])>=Math.abs(ld[1])?[0,1]:[1,0],t0=-len/2+ord.indexOf(ls[0])*step,c=[-axis[0]*t0,-axis[1]*t0],hl=len/2+rd+2.2,hw=rd+2.2;
+    if(n===1&&XF&&XF[s.id]){const ord=XF[s.id],k=ord.length,len=(k-1)*step,ld=leaveDir(es[0],s.id),away={N:[0,1],S:[0,-1],E:[-1,0],W:[1,0]}[s.lp],axis=away||(Math.abs(ld[0])>=Math.abs(ld[1])?[0,1]:[1,0]),t0=-len/2+ord.indexOf(ls[0])*step,c=[-axis[0]*t0,-axis[1]*t0],hl=len/2+rd+2.2,hw=rd+2.2;
       const hx=Math.abs(c[0])+Math.abs(axis[0])*hl+Math.abs(axis[1])*hw,hy=Math.abs(c[1])+Math.abs(axis[1])*hl+Math.abs(axis[0])*hw;
-      marks[s.id]={n:k,order:ord,axis,c,hl,hw,len};RAD[s.id]=Math.max(hx,hy);EXT[s.id]=[hx,hy];BIG[s.id]=true;
+      marks[s.id]={n:k,order:ord,axis,c,hl,hw,len};RAD[s.id]=Math.max(hx,hy);EXT[s.id]=away?[hw,hw]:[hx,hy];
       ord.forEach((l,i)=>{const t=-len/2+i*step;SHIFT[s.id+'|'+l]=[c[0]+axis[0]*t,c[1]+axis[1]*t];});continue}
-    if(n<2){const r=n?Math.max(2.2,S.cfg.width*.34):4.5;RAD[s.id]=Math.max(r,4);EXT[s.id]=[Math.max(r,4),Math.max(r,4)];marks[s.id]={n,r};
+    if(n<2){const r=n?Math.max(2.2,S.cfg.width*.34):4.5;RAD[s.id]=Math.max(r,4);EXT[s.id]=XF?[rd+2.2,rd+2.2]:[Math.max(r,4),Math.max(r,4)];marks[s.id]={n,r};
       const vs=es.map(e=>offVec(e,s.id));if(vs.length&&vs.every(v=>Math.hypot(v[0]-vs[0][0],v[1]-vs[0][1])<.5)&&Math.hypot(...vs[0])>.5)DSH[s.id]=vs[0];continue}
     // Fit the capsule so every line runs straight into its own dot: try each direction and dot order,
     // solve for the small shift of the capsule that best puts each dot on its line, keep the best.
@@ -1049,6 +1056,7 @@ function render(){
 }
 function renderOverlay(){
   if(REVIEW){renderReviewOverlay();return}
+  if(VIEW&&lineById(VIEW)&&S.edges.some(e=>e.line===VIEW)){ov.innerHTML='';return}
   if(sketch.length||drag?.type==='sketch')renderSketch();
   let o='';const k=view.k;
   if(bgMove&&S.bg&&BGSRC){const r=bgRect();o+=`<rect class="bgframe" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;}
@@ -1109,7 +1117,7 @@ function exportFramePNG(){const f=S.cfg.frame;if(!f.on){toast('설정에서 아�
 function renderViewbar(){
   const used=S.lines.filter(l=>S.edges.some(e=>e.line===l.id)),vb=$('#viewbar');if(!vb)return;
   if(VIEW&&!used.some(l=>l.id===VIEW))VIEW=null;
-  vb.innerHTML=used.length<2?'':`<span class="vlab">노선별 보기</span><button data-view="" class="${VIEW?'':'on'}">전체</button>`+used.map(l=>`<button data-view="${esc(l.id)}" class="${VIEW===l.id?'on':''}" title="${esc(l.name)}만 보기">${badge(l)}</button>`).join('');
+  vb.innerHTML=used.length<2?'':`<span class="vlab">노선별 보기</span><button data-view="" class="${VIEW?'':'on'}">전체</button>`+used.map(l=>`<button data-view="${esc(l.id)}" class="${VIEW===l.id?'on':''}" title="${esc(l.name)}만 보기">${badge(l)}</button>`).join('')+(VIEW&&S.views?.[VIEW]?'<button data-viewreset="1" class="vreset" title="이 노선에서 직접 옮긴 역·이름을 모두 정리 배치로 되돌립니다">정리 배치로</button>':'');
 }
 function renderLines(){
   const cnt={};S.edges.forEach(e=>cnt[e.line]=(cnt[e.line]||0)+1);
@@ -1377,6 +1385,8 @@ function onDown(e){
   closeMenus();
   const p=evPt(e),g=placePt(p,e),t=e.target.closest('[data-k]'),kk=t?.dataset.k,k=(kk==='lbl'&&tool!=='select')||(kk==='dot'&&tool!=='draw')?'st':kk,id=t?.dataset.id,pre=JSON.stringify(S);
   const pan=()=>{drag={type:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.classList.add('panning');};
+  if(VIEW&&lineById(VIEW)&&LAY&&e.button===0&&!spaceDown&&tool!=='pan'&&['st','dot','lbl'].includes(kk)&&LAY.pos[id]){
+    const st=stById(id);drag={type:kk==='lbl'?'viewLbl':'viewSt',id,sx:e.clientX,sy:e.clientY,p0:p,pre,moved:false,o0:kk==='lbl'?(LAY.lpo[id]||null):LAY.pos[id]};return}
   if(e.button===1||e.button===2||spaceDown||tool==='pan'||(VIEW&&lineById(VIEW))){pan();return}
   if(e.button!==0)return;
   const sh=e.shiftKey||(addMode&&tool==='select');
@@ -1421,6 +1431,12 @@ window.addEventListener('pointermove',e=>{
   }
   const p=evPt(e);
   switch(drag.type){
+    case 'viewSt':case 'viewLbl':{if(!drag.moved&&Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<5)break;
+      const V=(S.views||={})[VIEW]||={pos:{},lbl:{}};V.pos||={};V.lbl||={};
+      if(drag.type==='viewSt'){drag.moved=true;const q=[drag.o0[0]+(p[0]-drag.p0[0])/G,drag.o0[1]+(p[1]-drag.p0[1])/G],sn=e.shiftKey?.05:.5;V.pos[drag.id]=[Math.round(q[0]/sn)*sn,Math.round(q[1]/sn)*sn];}
+      else{if(!drag.moved){drag.moved=true;if(!drag.o0){const L=labelGeom({...stById(drag.id),x:LAY.pos[drag.id][0],y:LAY.pos[drag.id][1],lp:LAY.lp[drag.id],lo:'h'},EXT[drag.id]||[6,6],LPRES[drag.id]||'N',false),b=L.box,cx=LAY.pos[drag.id][0]*G,cy=LAY.pos[drag.id][1]*G;drag.o0=[(b[0]+b[2])/2-cx,(b[1]+b[3])/2-cy];}}
+        V.lbl[drag.id]=[Math.round((drag.o0[0]+p[0]-drag.p0[0])*10)/10,Math.round((drag.o0[1]+p[1]-drag.p0[1])*10)/10];}
+      render();break}
     case 'pan':view.x=drag.vx-(e.clientX-drag.sx)/view.k;view.y=drag.vy-(e.clientY-drag.sy)/view.k;setVB();break;
     case 'bg':S.bg.x=drag.ox+p[0]-drag.p0[0];S.bg.y=drag.oy+p[1]-drag.p0[1];renderBg();renderOverlay();break;
     case 'moveSel':{
@@ -1458,6 +1474,7 @@ function onUp(e){
   if(drag?.type==='pinch'||drag?.type==='dead')return;
   if(!drag||(drag.pid!==undefined&&e.pointerId!==drag.pid))return;
   const d=drag;drag=null;GUIDES=[];svg.classList.remove('panning');
+  if(d.type==='viewSt'||d.type==='viewLbl'){if(d.moved){pushUndo(d.pre);save();}render();return}
   if(d.dismiss){if(d.pre&&JSON.stringify(S)!==d.pre){S=JSON.parse(d.pre);fixRefs();}renderAll();return}
   const before=new Set(S.stations.map(s=>s.id));
   if(d.type==='sketch'){if(d.pts.length)sketch.push({pts:d.pts,line:d.line});renderSketch();renderSketchBar();return}
@@ -1656,8 +1673,9 @@ document.addEventListener('pointerdown',e=>{if(chooserState&&!e.target.closest('
 $('#settingsBtn').onclick=()=>{clearSel();renderAll();openSheet('right');};
 document.querySelectorAll('.sh-done').forEach(b=>b.addEventListener('click',closeSheets));
 $('#backdrop').addEventListener('pointerdown',e=>{e.preventDefault();if(performance.now()-sheetOpenedAt>400)closeSheets();});
-$('#viewbar').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view||null;VIEW=VIEW===v?null:v;SS.clear();SE.clear();renderAll();fit();
-  const L=VIEW&&lineById(VIEW);toast(L?`${L.name}만 정리해 보는 중입니다 · 보기 전용이며, 내보내기도 이 모습으로 나옵니다`:'전체 노선을 봅니다');});
+$('#viewbar').addEventListener('click',e=>{if(e.target.closest('[data-viewreset]')){act(()=>{delete S.views[VIEW]});toast('정리 배치로 되돌렸습니다');return}
+  const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view||null;VIEW=VIEW===v?null:v;SS.clear();SE.clear();renderAll();fit();
+  const L=VIEW&&lineById(VIEW);toast(L?`${L.name}만 정리해 보는 중입니다 · 역과 이름을 끌어 이 노선도만 따로 고칠 수 있습니다`:'전체 노선을 봅니다');});
 $('#undo').onclick=doUndo;$('#redo').onclick=doRedo;
 $('#zIn').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k*1.25,r.left+r.width/2,r.top+r.height/2)};
 $('#zOut').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k/1.25,r.left+r.width/2,r.top+r.height/2)};
