@@ -56,6 +56,11 @@ h2{font-size:13px;font-weight:700;margin:0 0 10px;color:var(--mute)}
 .lab{font-size:12px;color:var(--mute);margin:14px 0 6px}
 label{display:grid;gap:4px;font-size:12px;color:var(--mute);margin-bottom:10px}
 input[type=text],input:not([type]),select{height:38px;border:1px solid var(--rule);border-radius:8px;padding:0 10px;background:var(--panel);font-size:15px;color:var(--ink)}
+.swatches{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin:4px 0 8px}
+.swatches button{aspect-ratio:1;min-height:30px;border-radius:8px;border:1px solid rgba(0,0,0,.18);background:var(--c);padding:0;position:relative}
+.swatches button.used::after{content:'';position:absolute;right:3px;bottom:3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.swatches button.on{outline:3px solid var(--ink,#111);outline-offset:2px}
+label.cust{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;white-space:nowrap}.cust span{flex:1 1 auto;min-width:0}label.cust input[type=color]{width:64px;flex:none;margin:0}
 input[type=color]{height:38px;width:100%;border:1px solid var(--rule);border-radius:8px;padding:3px;background:var(--panel)}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:8px}
@@ -365,6 +370,30 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Math.random().toString(36).slice(2,9);
 const fmt=q=>q[0].toFixed(1)+' '+q[1].toFixed(1);
 const okColor=c=>/^#[0-9a-f]{6}$/i.test(c)?c:'#888888';
+// Minecraft concrete colours (average of each block texture), used as the fixed palette for lines
+const CONCRETE=[['흰색','#CFD5D6'],['연한 회색','#7D7D73'],['회색','#36393D'],['검은색','#080A0F'],['갈색','#603C1F'],['빨간색','#8E2020'],['주황색','#E06101'],['노란색','#F1AF15'],['연두색','#5EA818'],['초록색','#495B24'],['청록색','#157788'],['하늘색','#2389C6'],['파란색','#2C2E8F'],['보라색','#64209C'],['자홍색','#A9309F'],['분홍색','#D5658E']];
+const concreteName=c=>(CONCRETE.find(k=>k[1].toLowerCase()===String(c).toLowerCase())||[])[0]||'';
+function hexLab(h){const v=[1,3,5].map(i=>{const c=parseInt(h.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4});
+  const X=(v[0]*.4124+v[1]*.3576+v[2]*.1805)/.95047,Y=v[0]*.2126+v[1]*.7152+v[2]*.0722,Z=(v[0]*.0193+v[1]*.1192+v[2]*.9505)/1.08883,f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  return [116*f(Y)-16,500*(f(X)-f(Y)),200*(f(Y)-f(Z))]}
+const colDist=(a,b)=>{const p=hexLab(okColor(a)),q=hexLab(b);return Math.hypot((p[0]-q[0])*.5,p[1]-q[1],p[2]-q[2])};// hue counts more than lightness, since concrete is duller than map colours
+// the closest concrete colour no other line has yet (when all 16 are taken, simply the closest)
+function concreteFor(color,taken){const r=CONCRETE.map(k=>k[1]).sort((a,b)=>colDist(color,a)-colDist(color,b));return r.find(c=>!taken.has(c.toLowerCase()))||r[0]}
+function snapAllLines(){
+  // give every line its own concrete colour so that the colours change as little as possible overall:
+  // lines that are drawn on the map come first, unused lines take what is left
+  const used=new Set(S.edges.map(e=>e.line)),P=CONCRETE.map(k=>k[1]);
+  const assign=list=>{const free=P.filter(c=>!taken.has(c));const n=Math.min(list.length,free.length),cost=(l,c)=>colDist(l.color,c);
+    let A=[];const left=new Set(free);
+    for(const l of [...list].sort((x,y)=>Math.min(...free.map(c=>cost(x,c)))-Math.min(...free.map(c=>cost(y,c))))){if(!left.size)break;const c=[...left].sort((u,v)=>cost(l,u)-cost(l,v))[0];A.push([l,c]);left.delete(c);}
+    for(let it=0,better=true;better&&it<200;it++){better=false;
+      for(let i=0;i<A.length;i++){for(let j=i+1;j<A.length;j++){const [li,ci]=A[i],[lj,cj]=A[j];if(cost(li,cj)+cost(lj,ci)<cost(li,ci)+cost(lj,cj)-1e-9){A[i][1]=cj;A[j][1]=ci;better=true;}}
+        for(const c of [...left]){const [li,ci]=A[i];if(cost(li,c)<cost(li,ci)-1e-9){left.delete(c);left.add(ci);A[i][1]=c;better=true;}}}}
+    for(const [l,c] of A){l.color=c;taken.add(c);}
+    for(const l of list)if(!A.some(x=>x[0]===l))l.color=P.slice().sort((u,v)=>colDist(l.color,u)-colDist(l.color,v))[0];};
+  const taken=new Set();
+  assign(S.lines.filter(l=>used.has(l.id)));assign(S.lines.filter(l=>!used.has(l.id)));
+}
 const fin=v=>Number.isFinite(+v);
 
 let S, view={x:0,y:0,k:1}, tool='draw', activeLine=null;
@@ -970,7 +999,11 @@ function renderLineEdit(){
   const L=lineById(activeLine);
   $('#lineEdit').innerHTML=L?`<div class="edit-card"><div class="le-head">${badge(L)}<span>지금 그리는 노선</span></div>
     <label>노선 이름<input id="leName" data-live value="${esc(L.name)}"></label>
-    <div class="row2"><label>표시 글자<input id="leShort" data-live maxlength="8" value="${esc(L.short)}"></label><label>색<input type="color" id="leColor" data-live value="${okColor(L.color)}"></label></div>
+    <label>표시 글자<input id="leShort" data-live maxlength="8" value="${esc(L.short)}"></label>
+    <div class="lab">색 · 마인크래프트 콘크리트${concreteName(L.color)?` <b>${concreteName(L.color)}</b>`:' (직접 고른 색)'}</div>
+    <div class="swatches">${CONCRETE.map(([n,c])=>{const on=L.color.toLowerCase()===c.toLowerCase(),who=S.lines.find(x=>x.id!==L.id&&x.color.toLowerCase()===c.toLowerCase());return `<button data-sw="${c}" class="${on?'on':''}${who?' used':''}" style="--c:${c}" title="${n}${who?' · '+esc(who.name)+'에서 사용 중':''}" aria-label="${n}"></button>`}).join('')}</div>
+    <label class="cust"><span>다른 색 직접 고르기</span><input type="color" id="leColor" data-live value="${okColor(L.color)}"></label>
+    <button class="pbtn" id="leSnap" style="width:100%;margin-bottom:6px" title="모든 노선을 가장 가까운 콘크리트 색으로 바꿉니다. 겹치지 않게 나눕니다">모든 노선 콘크리트 색으로</button>
     <button class="pbtn" id="leRound" style="width:100%;margin-bottom:6px" title="이 노선의 역을 원 위에 놓고 구간을 원호로 잇습니다">원형으로 만들기 (순환선)</button>
     <button class="pbtn danger" id="leDel" style="width:100%">이 노선 삭제</button></div>`
     :`<div class="edit-card"><p class="mute">노선이 없습니다. 아래에서 노선을 추가하면 그리기를 시작할 수 있습니다.</p></div>`;
@@ -1516,6 +1549,8 @@ document.addEventListener('input',e=>{
 $('#left').addEventListener('click',e=>{
   const row=e.target.closest('.lrow');
   if(row){activeLine=row.dataset.line;if(tool!=='draw')setTool('draw');renderLines();renderLineEdit();renderLineChip();renderOverlay();save();if(MOBILE)closeSheets();return}
+  const sw=e.target.closest('[data-sw]');if(sw){const L=lineById(activeLine);if(L)act(()=>{L.color=sw.dataset.sw});return}
+  if(e.target.id==='leSnap'){act(()=>snapAllLines());toast('모든 노선을 콘크리트 색으로 맞췄습니다');return}
   if(e.target.id==='leRound'){makeRound(activeLine);return}
   if(e.target.id==='leDel'){
     const n=S.edges.filter(x=>x.line===activeLine).length;
@@ -1526,7 +1561,8 @@ $('#left').addEventListener('click',e=>{
 function hslHex(h){const s=.65,l=.45,a=s*Math.min(l,1-l),f=n=>{const k=(n+h/30)%12;return Math.round((l-a*Math.max(-1,Math.min(k-3,9-k,1)))*255).toString(16).padStart(2,'0')};return '#'+f(0)+f(8)+f(4)}
 $('#addLine').onclick=()=>{
   const v=$('#preset').value,p=PRESETS.find(q=>q[0]===v);
-  act(()=>{const id='L'+uid();S.lines.push(p?{id,name:p[0],short:p[1],color:p[2]}:{id,name:'새 노선',short:'N',color:hslHex(Math.floor(Math.random()*360))});activeLine=id;});
+  act(()=>{const id='L'+uid();const taken=new Set(S.lines.map(l=>l.color.toLowerCase())),free=CONCRETE.map(k=>k[1]).filter(c=>!taken.has(c.toLowerCase()));
+    S.lines.push(p?{id,name:p[0],short:p[1],color:concreteFor(p[2],taken)}:{id,name:'새 노선',short:'N',color:free[0]||CONCRETE[Math.floor(Math.random()*16)][1]});activeLine=id;});
   if(!p)setTimeout(()=>{const i=$('#leName');i&&(i.focus(),i.select())},0);
 };
 $('#props').addEventListener('click',e=>{
