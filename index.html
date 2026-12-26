@@ -886,8 +886,63 @@ function build(exp){
   for(const e of S.edges)for(const sid of [e.a,e.b]){(at[sid]||=new Set()).add(e.line);any.add(sid);}
   const xf={};for(const sid in at){if(at[sid].size<2||!at[sid].has(VIEW))continue;const st=stById(sid),ls=[...at[sid]].sort((a,b)=>idx[a]-idx[b]);
     const ord=DOTS[sid]&&DOTS[sid].length===ls.length&&ls.every(l=>DOTS[sid].includes(l))?DOTS[sid]:Array.isArray(st.dots)&&st.dots.length?[...st.dots.filter(l=>ls.includes(l)),...ls.filter(l=>!st.dots.includes(l))]:ls;xf[sid]=ord;}
-  const S0=S;S={...S0,edges:S0.edges.filter(e=>e.line===VIEW),stations:S0.stations.filter(s=>at[s.id]?.has(VIEW)||!any.has(s.id))};XF=xf;
+  const S0=S,lay=lineLayout(VIEW);
+  S={...S0,edges:S0.edges.filter(e=>e.line===VIEW).map(e=>({...e,route:lay.route[e.id]||'straight',wp:[],arc:null})),
+    stations:S0.stations.filter(s=>lay.pos[s.id]).map(s=>({...s,x:lay.pos[s.id][0],y:lay.pos[s.id][1],lp:lay.lp[s.id]||'auto',lo:'h'}))};XF=xf;
   try{return buildCore(exp)}finally{S=S0;XF=null;}
+}
+// Lay one line out as a tidy strip map (like the single-line maps on a platform):
+// a loop becomes a rounded rectangle, anything else a straight trunk, and branches stick out at right angles, stations evenly spaced.
+function lineLayout(lid){
+  const es=S.edges.filter(e=>e.line===lid),adj={};
+  for(const e of es){if(e.a===e.b)continue;(adj[e.a]||=new Set()).add(e.b);(adj[e.b]||=new Set()).add(e.a);}
+  const nodes=Object.keys(adj),pos={},lp={},st=id=>stById(id);
+  const maxW=Math.max(0,...nodes.map(id=>tw(st(id).name,15.5)+(iconsOf(st(id)).length?0:0)));
+  const longestFrom=(start,blocked)=>{const prev={[start]:null},q=[start];let last=start;
+    while(q.length){const u=q.shift();last=u;for(const v of adj[u])if(!(v in prev)&&!blocked.has(v)){prev[v]=u;q.push(v);}}
+    const path=[];for(let u=last;u!==null;u=prev[u])path.unshift(u);return path;};
+  const used=new Set();
+  // lay a path out from an anchor point in one direction, then hang its own side branches off it at right angles
+  const hang=(from,first,dir,D,depth)=>{const path=longestFrom(first,used);let k=1,turn=1;
+    path.forEach(id=>{used.add(id);pos[id]=[pos[from][0]+dir[0]*D*k,pos[from][1]+dir[1]*D*k];lp[id]=dir[0]?(dir[0]>0?'N':'N'):'E';k++;});
+    path.forEach(id=>{for(const v of adj[id])if(!used.has(v)&&depth<4){const nd=[-dir[1]*turn,dir[0]*turn];turn=-turn;used.add(v);hangFrom(id,v,nd,D,depth+1);}});};
+  const hangFrom=(anchor,first,dir,D,depth)=>{used.delete(first);hang(anchor,first,dir,D,depth);};
+  let oy=0;const comps=[];{const seen=new Set();for(const n of nodes){if(seen.has(n))continue;const c=[],q=[n];seen.add(n);while(q.length){const u=q.pop();c.push(u);for(const v of adj[u])if(!seen.has(v)){seen.add(v);q.push(v);}}comps.push(c);}}
+  for(const comp of comps){
+    const deg={};comp.forEach(n=>deg[n]=adj[n].size);const core=new Set(comp);let ch=true;
+    while(ch){ch=false;for(const n of [...core])if([...adj[n]].filter(v=>core.has(v)).length<2){core.delete(n);ch=true;}}
+    let cyc=null;
+    if(core.size>=3){const start=[...core][0],order=[start],vis=new Set([start]);let cur=start;
+      while(true){const nx=[...adj[cur]].find(v=>core.has(v)&&!vis.has(v));if(!nx)break;order.push(nx);vis.add(nx);cur=nx;}
+      if(order.length===core.size&&adj[cur].has(start))cyc=order;}
+    const y0=oy;
+    if(cyc){
+      // keep the loop running the same way round as on the full map, starting near its top-left
+      const P=cyc.map(id=>W(st(id)));let ar=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];ar+=a[0]*b[1]-b[0]*a[1];}
+      if(ar<0)cyc.reverse();let si=0,bs=Infinity;cyc.forEach((id,i)=>{const v=st(id).x+st(id).y;if(v<bs){bs=v;si=i;}});cyc=[...cyc.slice(si),...cyc.slice(0,si)];
+      const n=cyc.length,D=Math.min(4.5,Math.max(2,Math.ceil((maxW+14)/G*2)/2)),Pm=n*D,H=Math.max(D,Math.round(Pm/8/D)*D),Wd=Pm/2-H;
+      cyc.forEach((id,i)=>{let d=i*D,x,y,l;
+        if(d<=Wd){x=d;y=0;l='N';}else if(d<=Wd+H){x=Wd;y=d-Wd;l='E';}else if(d<=2*Wd+H){x=Wd-(d-Wd-H);y=H;l='S';}else{x=0;y=H-(d-2*Wd-H);l='W';}
+        pos[id]=[x,y0+y];lp[id]=l;used.add(id);});
+      const out=id=>{const [x,y]=pos[id];return y<=y0+1e-6?[0,-1]:y>=y0+H-1e-6?[0,1]:x<=1e-6?[-1,0]:[1,0];};
+      for(const id of cyc)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,out(id),D,1);}
+    }else{
+      const a=longestFrom(comp[0],new Set()),trunk=longestFrom(a[a.length-1],new Set());
+      const D=Math.min(4,Math.max(2,Math.ceil((maxW+14)/(2*G)*2)/2));
+      // follow the full map's left-to-right direction
+      if(st(trunk[0]).x>st(trunk[trunk.length-1]).x)trunk.reverse();
+      trunk.forEach((id,i)=>{pos[id]=[i*D,y0];lp[id]=i%2?'S':'N';used.add(id);});
+      let side=1;for(const id of trunk)for(const v of adj[id])if(!used.has(v)){used.add(v);hangFrom(id,v,[0,side],D,1);side=-side;}
+    }
+    const ys=comp.filter(id=>pos[id]).map(id=>pos[id][1]);oy=Math.max(...ys)+6;
+  }
+  // straight segments stay straight; a segment that turns a corner bends once at that corner
+  const route={};for(const e of es){const A=pos[e.a],B=pos[e.b];if(!A||!B)continue;
+    if(Math.abs(A[0]-B[0])<1e-6||Math.abs(A[1]-B[1])<1e-6){route[e.id]='straight';continue}
+    const la=lp[e.a],lb=lp[e.b],horiz=x=>x==='N'||x==='S';route[e.id]=(horiz(la)&&!horiz(lb))?(e.a<e.b?'ortho1':'ortho1'):'ortho1';
+    // ortho1 runs horizontally first from the edge's own start (e.a); flip when the start sits on a vertical side
+    if(!horiz(la)&&horiz(lb))route[e.id]='ortho2';}
+  return {pos,lp,route};
 }
 function buildCore(exp){
   const rd=Math.max(4.6,S.cfg.width*.8),step=rd*2+2.6,sp=step,groups={},idx={};S.lines.forEach((l,i)=>idx[l.id]=i);
@@ -1322,7 +1377,7 @@ function onDown(e){
   closeMenus();
   const p=evPt(e),g=placePt(p,e),t=e.target.closest('[data-k]'),kk=t?.dataset.k,k=(kk==='lbl'&&tool!=='select')||(kk==='dot'&&tool!=='draw')?'st':kk,id=t?.dataset.id,pre=JSON.stringify(S);
   const pan=()=>{drag={type:'pan',sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};svg.classList.add('panning');};
-  if(e.button===1||e.button===2||spaceDown||tool==='pan'){pan();return}
+  if(e.button===1||e.button===2||spaceDown||tool==='pan'||(VIEW&&lineById(VIEW))){pan();return}
   if(e.button!==0)return;
   const sh=e.shiftKey||(addMode&&tool==='select');
   if(bgMove&&S.bg){drag={type:'bg',p0:p,ox:S.bg.x,oy:S.bg.y,pre};return}
@@ -1601,8 +1656,8 @@ document.addEventListener('pointerdown',e=>{if(chooserState&&!e.target.closest('
 $('#settingsBtn').onclick=()=>{clearSel();renderAll();openSheet('right');};
 document.querySelectorAll('.sh-done').forEach(b=>b.addEventListener('click',closeSheets));
 $('#backdrop').addEventListener('pointerdown',e=>{e.preventDefault();if(performance.now()-sheetOpenedAt>400)closeSheets();});
-$('#viewbar').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view||null;VIEW=VIEW===v?null:v;render();
-  const L=VIEW&&lineById(VIEW);toast(L?`${L.name}만 보는 중입니다 · 내보내기도 이 노선만 나옵니다`:'전체 노선을 봅니다');});
+$('#viewbar').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;const v=b.dataset.view||null;VIEW=VIEW===v?null:v;SS.clear();SE.clear();renderAll();fit();
+  const L=VIEW&&lineById(VIEW);toast(L?`${L.name}만 정리해 보는 중입니다 · 보기 전용이며, 내보내기도 이 모습으로 나옵니다`:'전체 노선을 봅니다');});
 $('#undo').onclick=doUndo;$('#redo').onclick=doRedo;
 $('#zIn').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k*1.25,r.left+r.width/2,r.top+r.height/2)};
 $('#zOut').onclick=()=>{const r=svg.getBoundingClientRect();zoomAt(view.k/1.25,r.left+r.width/2,r.top+r.height/2)};
